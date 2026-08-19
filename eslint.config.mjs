@@ -35,6 +35,11 @@ const eslintConfig = defineConfig([
         version: "detect",
       },
     },
+    rules: {
+      // vinext 1.0.0-beta.2 的生产构建里 next/link 客户端跳转会抛错（prefetch 模块
+      // 导出被打包器改名），站内导航因此改用原生 <a>；框架修好后可以移除这条豁免。
+      "@next/next/no-html-link-for-pages": "off",
+    },
   },
 ]);
 

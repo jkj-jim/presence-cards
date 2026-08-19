@@ -18,6 +18,7 @@
 | 网站整体设计 | `docs/整体网站设计与开发规格.md` |
 | 视觉与交互细则 | `app/globals.css`；卡背源文件见 `assets/source/cards/back/aperture-v1.png`，线上资源见 `public/cards/`；外部参考在用户确认前只是探索材料，不是设计规范 |
 | 实现与命令 | `app/page.tsx`、`app/three-card.tsx`、`app/layout.tsx`、`package.json`；本地运行 `npm run dev`，构建验证 `npm run build` |
+| 静态发布 | `next.config.ts` 的 `STATIC_EXPORT` 分支、`README.md` 的“静态发布”一节；`npm run build:static` 产出 `dist/client/`，`npm run preview:static` 本地按静态主机规则预览 |
 
 ### 已确认的体验约束
 
@@ -26,7 +27,7 @@
 - 3D 与动效用于强化卡片的实体感、光泽、层次和揭示过程；不得为了炫技遮挡、过度裁切或扭曲卡片图像与底部文字。
 - 现有卡片正面图片是内容原件。优先通过前端实时透视、光泽、阴影、厚度与视差把普通图片呈现为 3D 卡片，不把不可交互的预渲染视频当作核心体验。
 - 响应式覆盖手机与桌面端。触摸在卡片区域内可直接拖动 3D 旋转，移动超过 7px 不触发翻面；鼠标和键盘也应能完成核心流程。没有指针进入交互范围时允许约 ±1°、1–2px 的克制悬浮，交互或翻面时自然让位；为低性能设备和减少动态效果偏好提供可用降级。
-- 第一版应可作为纯前端网站发布，避免依赖特定平台后端；目标发布环境可能是 GitHub Pages、Vercel 或 Surge.sh，最终平台待定。
+- 第一版应可作为纯前端网站发布，避免依赖特定平台后端；目标发布环境可能是 GitHub Pages、Vercel 或 Surge.sh，最终平台待定。静态导出已打通（`npm run build:static`），新增页面必须能在没有服务端的前提下预渲染：不引入 route handler、`headers()`、`cookies()`、`force-dynamic` 或依赖 `next/image` 优化端点的写法，`next/image` 一律带 `unoptimized`。
 
 ## 执行
 
@@ -36,6 +37,7 @@
 - 原型优先形成可运行、可点击、视觉完整的核心体验。除非用户明确要求，不增加生产级后端、权限、数据库、CMS 或运维能力。
 - 需要卡背、环境纹理、氛围背景等原创位图素材时，可以使用 `imagegen` 生成；先明确实际用途和风格约束，检查结果后非破坏性地保存进项目，不覆盖现有卡片原图。
 - 卡片原始素材只放在 `assets/source/cards/`，浏览器使用的全尺寸图、缩略图和卡背只放在 `public/cards/`；新增卡片时同步更新 `content/cards.ts`，不要在页面组件内重复维护路径。
+- 站内导航用原生 `<a>`，不要用 `next/link`：vinext 1.0.0-beta.2 的生产构建里 Link 的 prefetch 模块导出被打包器改名，点击会抛 `TypeError` 且不跳转（Cloudflare 与静态导出两条路径都一样）。`eslint.config.mjs` 因此关掉了 `@next/next/no-html-link-for-pages`；确认框架修好后再一起回退。
 - 当前实验直接使用 Three.js 必需模块构建真实圆角几何、前后纹理和金属薄侧缘，不再保留 CSS 3D 评审方案，也不引入 React Three Fiber。`app/page.tsx` 和画廊查看器延迟加载 `app/three-card.tsx`，使 Three.js 留在独立异步分块；不要改回整页同步引入或额外 3D 框架。`ExtrudeGeometry` 的正反盖面使用暗色材质，侧面单独使用低亮度金属金材质；前后纹理面位于盖面之外，因此正视不形成附加金框。卡面沿用 A 方案的中性窄束主光、冷灰环境光和少量方向补光；full 图使用 q92 WebP，纹理关闭 mipmap、使用线性与最高 16× 各向异性过滤，1× 屏幕以 1.5× 超采样提升细线与文字清晰度。GSAP 只负责 1.5 秒的单向翻转／抬起／落下；鼠标跟手、触摸拖动与非交互悬浮统一由渲染循环阻尼完成，不能另叠 CSS 卡片旋转。卡面不添加固定描边或独立亮斑。
 
 ## 质量与交付

@@ -2,7 +2,6 @@
 
 import { Atmosphere } from "@/app/atmosphere";
 import { CARD_BACK, cards } from "@/content/cards";
-import Link from "next/link";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 const ThreeCard = lazy(async () => {
@@ -109,14 +108,14 @@ export default function Home() {
       <Atmosphere />
 
       <header className="site-nav">
-        <Link className="brand-mark" href="/" aria-label="当下卡首页">
+        <a className="brand-mark" href="/" aria-label="当下卡首页">
           <span>当下卡</span>
           <small>PRESENCE CARDS</small>
-        </Link>
-        <Link className="nav-link" href="/gallery/">
+        </a>
+        <a className="nav-link" href="/gallery">
           浏览全部
           <span aria-hidden="true">↗</span>
-        </Link>
+        </a>
       </header>
 
       <section className="draw-ritual" aria-labelledby="draw-title">

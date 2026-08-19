@@ -32,6 +32,30 @@ npm test
 
 `npm test` 会先执行生产构建，再检查服务端渲染出的关键页面结构和素材路径。
 
+## 静态发布（Surge.sh）
+
+`STATIC_EXPORT=1` 会让 vinext 用 `output: "export"` 把整站预渲染成静态文件，产物在 `dist/client/`，
+只包含 HTML、JS、CSS、字体和图片，不需要任何服务端。
+
+```bash
+npm run build:static
+npm run preview:static
+```
+
+`npm run preview:static` 在 `http://localhost:4173/` 按 Surge 的路径规则（精确文件 → `<path>.html` →
+`<path>/index.html` → `404.html`）预览产物。
+
+发布前先执行一次 `surge login`，然后：
+
+```bash
+npm run deploy:surge
+```
+
+默认域名是 `presence-cards.surge.sh`，换域名用 `SURGE_DOMAIN=your-name.surge.sh npm run deploy:surge`。
+静态产物里的资源路径都是根路径绝对地址，所以只能发布在域名根目录，不能放在子路径下。
+
+不带 `STATIC_EXPORT=1` 的 `npm run build` 仍然产出原来的 Cloudflare Worker 构建，两条发布路径互不影响。
+
 ## 第一版边界
 
 第一版是可静态发布的纯前端网站，只包含抽卡、大图展示和画廊。不包含账户、收藏、卡片解读、后台、数据库或塔罗占卜功能。

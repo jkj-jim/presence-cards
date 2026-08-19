@@ -3,7 +3,6 @@
 import { Atmosphere } from "@/app/atmosphere";
 import { cards } from "@/content/cards";
 import NextImage from "next/image";
-import Link from "next/link";
 import {
   lazy,
   Suspense,
@@ -200,17 +199,17 @@ export function GalleryFlow() {
       <Atmosphere dense />
 
       <header className="site-nav gallery-nav">
-        <Link className="brand-mark" href="/">
+        <a className="brand-mark" href="/">
           <span>当下卡</span>
           <small>PRESENCE CARDS</small>
-        </Link>
+        </a>
         <div className="gallery-title">
           <span>流动画廊</span>
           <small>{String(cards.length).padStart(2, "0")} 张当下卡</small>
         </div>
-        <Link className="nav-link" href="/">
+        <a className="nav-link" href="/">
           返回抽卡
-        </Link>
+        </a>
       </header>
 
       <section className="gallery-streams" aria-label="全部当下卡">
