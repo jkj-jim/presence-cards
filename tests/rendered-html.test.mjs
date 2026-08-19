@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { access, readFile, readdir, stat } from "node:fs/promises";
+import test from "node:test";
+
+async function render(pathname = "/") {
+  const workerUrl = new URL("../dist/server/index.js", import.meta.url);
+  workerUrl.searchParams.set("test", `${process.pid}-${Date.now()}`);
+  const { default: worker } = await import(workerUrl.href);
+
+  return worker.fetch(
+    new Request(`http://localhost${pathname}`, {
+      headers: { accept: "text/html" },
+    }),
+    {
+      ASSETS: {
+        fetch: async () => new Response("Not found", { status: 404 }),
+      },
+    },
+    {
+      waitUntil() {},
+      passThroughOnException() {},
+    },
+  );
+}
+
+test("server-renders the draw ritual with a direct gallery entry", async () => {
+  const response = await render();
+  assert.equal(response.status, 200);
+  assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
+
+  const html = await response.text();
+  assert.match(html, /<title>当下卡 · 回到此刻<\/title>/);
+  assert.match(html, /停一下，抽一张当下卡/);
+  assert.match(html, /浏览全部/);
+  assert.match(html, /aria-label="抽一张当下卡"/);
+  assert.match(html, />打开感官，回到此刻<\/span>/);
+  assert.doesNotMatch(html, /3D LAB|对比实验|窄束高亮/);
+});
+
+test("server-renders a full-screen flowing gallery", async () => {
+  const response = await render("/gallery");
+  assert.equal(response.status, 200);
+  const html = await response.text();
+
+  assert.match(html, /流动画廊/);
+  assert.match(html, /aria-label="全部当下卡"/);
+  assert.match(html, /\/cards\/front\/thumb\/senses\.webp/);
+  assert.match(html, /让卡片流动 · 轻触展开/);
+  assert.doesNotMatch(html, /carousel|banner/i);
+});
+
+test("keeps the lean Three.js material and motion constraints explicit", async () => {
+  const [page, threeCard, cards, css, packageJson] = await Promise.all([
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/three-card.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../content/cards.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
+    readFile(new URL("../package.json", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(page, /lazy\(async \(\) =>/);
+  assert.match(page, /await import\("\.\/three-card"\)/);
+  assert.match(page, /import \{ CARD_BACK, cards \} from "@\/content\/cards"/);
+  assert.match(page, /<ThreeCard/);
+  assert.match(page, /const flipDuration = reducedMotion \? 20 : 1500/);
+  assert.doesNotMatch(page, /CardEdges|surface-response|CSS 固定光源/);
+
+  assert.match(css, /--card-depth:\s*1px/);
+  assert.match(css, /--card-radius:\s*16px/);
+  assert.match(css, /--flip-duration:\s*1500ms/);
+  assert.match(css, /--ink:\s*#171c1d/);
+  assert.match(css, /\.draw-ritual\s*\{/);
+  assert.match(css, /\.gallery-streams\s*\{/);
+  assert.doesNotMatch(css, /\.card-face|\.card-edge|\.surface-response/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+
+  assert.match(threeCard, /new WebGLRenderer/);
+  assert.match(threeCard, /Math\.min\(Math\.max\(window\.devicePixelRatio, 1\.5\), 2\)/);
+  assert.match(threeCard, /texture\.generateMipmaps = false/);
+  assert.match(threeCard, /texture\.minFilter = LinearFilter/);
+  assert.match(threeCard, /texture\.anisotropy = Math\.min\(16/);
+  assert.match(threeCard, /const CARD_DEPTH = 0\.005/);
+  assert.match(threeCard, /const POINTER_RELEASE_RATIO = 0\.52/);
+  assert.match(threeCard, /const LIGHTING =/);
+  assert.match(threeCard, /exposure: 1\.18/);
+  assert.match(threeCard, /faceEmission: 0\.1/);
+  assert.match(threeCard, /spotIntensity: 46/);
+  assert.match(threeCard, /spotAngle: 0\.28/);
+  assert.match(threeCard, /toneMapping = NeutralToneMapping/);
+  assert.match(threeCard, /toneMappingExposure = LIGHTING\.exposure/);
+  assert.match(threeCard, /const goldEdgeMaterial = new MeshPhysicalMaterial/);
+  assert.match(threeCard, /new Mesh\(bodyGeometry, \[capMaterial, goldEdgeMaterial\]\)/);
+  assert.match(threeCard, /window\.addEventListener\("pointermove", handlePointerMove/);
+  assert.match(threeCard, /MathUtils\.smoothstep/);
+  assert.match(threeCard, /onPointerDown=/);
+  assert.match(threeCard, /onPointerCancel=/);
+  assert.match(threeCard, /moved > 7/);
+  assert.match(threeCard, /const idleTiltX =/);
+  assert.match(threeCard, /const idleTiltY =/);
+  assert.match(threeCard, /const idleLift =/);
+  assert.doesNotMatch(threeCard, /onBeforeCompile|vCardDepth|goldCore/);
+  assert.doesNotMatch(threeCard, /LineLoop|PointLight/);
+  assert.match(threeCard, /flipTurns \* Math\.PI/);
+  assert.doesNotMatch(threeCard, /@react-three\/fiber|<Canvas|useFrame|useLoader/);
+
+  assert.match(cards, /\/cards\/front\/full\/senses\.webp/);
+  assert.match(cards, /\/cards\/front\/thumb\/senses\.webp/);
+  assert.match(cards, /\/cards\/back\/aperture-v1\.webp/);
+
+  assert.match(packageJson, /"gsap": "3\.15\.0"/);
+  assert.match(packageJson, /"three": "0\.180\.0"/);
+  assert.doesNotMatch(packageJson, /@react-three\/fiber/);
+  await access(new URL("../public/cards/back/aperture-v1.webp", import.meta.url));
+  await access(new URL("../public/cards/front/full/senses.webp", import.meta.url));
+  await access(new URL("../public/cards/front/thumb/senses.webp", import.meta.url));
+
+  const chunkDirectory = new URL("../dist/client/_next/static/chunks/", import.meta.url);
+  const chunkNames = await readdir(chunkDirectory);
+  const threeChunk = chunkNames.find((name) => name.startsWith("three-card-"));
+  assert.ok(threeChunk, "Three.js should stay in a lazy-loaded chunk");
+  const threeChunkStats = await stat(new URL(threeChunk, chunkDirectory));
+  assert.ok(threeChunkStats.size < 700_000, "Three.js chunk should stay bounded");
+});
