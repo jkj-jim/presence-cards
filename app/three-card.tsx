@@ -1,7 +1,11 @@
 "use client";
 
 import { CARD_BACK } from "@/content/cards";
-import { getCardTexture } from "@/app/card-texture-cache";
+import { preloadCardImage } from "@/app/card-image-cache";
+import {
+  acquireCardTexture,
+  releaseCardTexture,
+} from "@/app/card-texture-cache";
 import { gsap } from "gsap";
 import {
   AmbientLight,
@@ -21,7 +25,7 @@ import {
   SRGBColorSpace,
   WebGLRenderer,
 } from "three";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const CARD_WIDTH = 1.54;
 const CARD_HEIGHT = 2.74;
@@ -31,6 +35,8 @@ const FACE_OFFSET = CARD_DEPTH / 2 + 0.002;
 const POINTER_RELEASE_MIN = 96;
 const POINTER_RELEASE_MAX = 180;
 const POINTER_RELEASE_RATIO = 0.52;
+const CAMERA_DISTANCE = 4.55;
+const CANVAS_HEIGHT_SCALE = 1.18;
 
 type PointerTarget = { x: number; y: number };
 type TouchGesture = {
@@ -115,6 +121,7 @@ export function ThreeCard({
   interactionLabel,
   onReady,
   onLoadError,
+  onWebGLUnavailable,
 }: {
   frontSrc: string;
   frontAlt: string;
@@ -127,7 +134,9 @@ export function ThreeCard({
   interactionLabel?: string;
   onReady?: () => void;
   onLoadError?: () => void;
+  onWebGLUnavailable?: () => void;
 }) {
+  const [webglUnavailable, setWebglUnavailable] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pointerTargetRef = useRef<PointerTarget>({ x: 0, y: 0 });
@@ -148,6 +157,8 @@ export function ThreeCard({
   const requestedFrontSrcRef = useRef(frontSrc);
   const onReadyRef = useRef(onReady);
   const onLoadErrorRef = useRef(onLoadError);
+  const onWebGLUnavailableRef = useRef(onWebGLUnavailable);
+  const resumeRenderRef = useRef<() => void>(() => undefined);
   const readinessRef = useRef({
     back: false,
     frontSrc: null as string | null,
@@ -177,7 +188,8 @@ export function ThreeCard({
   useEffect(() => {
     onReadyRef.current = onReady;
     onLoadErrorRef.current = onLoadError;
-  }, [onLoadError, onReady]);
+    onWebGLUnavailableRef.current = onWebGLUnavailable;
+  }, [onLoadError, onReady, onWebGLUnavailable]);
 
   useEffect(() => {
     flippingRef.current = flipping;
@@ -185,6 +197,7 @@ export function ThreeCard({
 
   useEffect(() => {
     activeRef.current = active;
+    if (active) resumeRenderRef.current();
   }, [active]);
 
   useEffect(() => {
@@ -218,6 +231,26 @@ export function ThreeCard({
       timeline.kill();
     };
   }, [flipTurns, reducedMotion]);
+
+  useEffect(() => {
+    if (!webglUnavailable) return;
+    let mounted = true;
+
+    void Promise.all([
+      preloadCardImage(CARD_BACK.src, "high"),
+      preloadCardImage(frontSrc, "high"),
+    ])
+      .then(() => {
+        if (mounted) onReadyRef.current?.();
+      })
+      .catch(() => {
+        if (mounted) onLoadErrorRef.current?.();
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, [frontSrc, webglUnavailable]);
 
   useEffect(() => {
     const button = buttonRef.current;
@@ -294,12 +327,21 @@ export function ThreeCard({
     const container = canvas?.parentElement;
     if (!canvas || !container) return;
 
-    const renderer = new WebGLRenderer({
-      canvas,
-      antialias: true,
-      alpha: true,
-      powerPreference: "high-performance",
-    });
+    let renderer: WebGLRenderer;
+    try {
+      renderer = new WebGLRenderer({
+        canvas,
+        antialias: true,
+        alpha: true,
+        powerPreference: "high-performance",
+      });
+    } catch {
+      requestAnimationFrame(() => {
+        setWebglUnavailable(true);
+        onWebGLUnavailableRef.current?.();
+      });
+      return;
+    }
     renderer.setClearAlpha(0);
     renderer.setPixelRatio(
       Math.min(Math.max(window.devicePixelRatio, 1.5), 2),
@@ -311,7 +353,9 @@ export function ThreeCard({
 
     const scene = new Scene();
     const camera = new PerspectiveCamera(36, 941 / 1672, 0.1, 20);
-    camera.position.set(0, 0, 4.55);
+    // 画布比交互卡片稍大，镜头按同一比例后退：正视尺寸不变，翻转抬起时
+    // 则有真实的画布余量，不会让模型边缘撞到 WebGL viewport。
+    camera.position.set(0, 0, CAMERA_DISTANCE * CANVAS_HEIGHT_SCALE);
 
     const card = new Group();
     scene.add(card);
@@ -362,7 +406,8 @@ export function ThreeCard({
     card.add(backFace);
 
     let active = true;
-    void getCardTexture(CARD_BACK.src, renderer)
+    let backTextureAcquired = true;
+    void acquireCardTexture(CARD_BACK.src, renderer)
       .then((texture) => {
         if (!active) return;
         backMaterial.map = texture;
@@ -413,11 +458,32 @@ export function ThreeCard({
     resizeObserver.observe(container);
 
     let frameId = 0;
+    let frameScheduled = false;
     let previousTime = performance.now();
     let tiltX = 0;
     let tiltY = 0;
+    let pageVisible = document.visibilityState !== "hidden";
+    let inViewport = true;
+
+    const shouldRender = () =>
+      active && activeRef.current && pageVisible && inViewport;
+
+    const stopFrame = () => {
+      if (!frameScheduled) return;
+      cancelAnimationFrame(frameId);
+      frameScheduled = false;
+    };
+
+    const scheduleFrame = () => {
+      if (frameScheduled || !shouldRender()) return;
+      previousTime = performance.now();
+      frameScheduled = true;
+      frameId = requestAnimationFrame(render);
+    };
 
     const render = (time: number) => {
+      frameScheduled = false;
+      if (!shouldRender()) return;
       const delta = Math.min(0.05, Math.max(0.001, (time - previousTime) / 1000));
       previousTime = time;
       const pointer = pointerTargetRef.current;
@@ -451,14 +517,48 @@ export function ThreeCard({
       card.position.y = motionRef.current.lift * 0.18 + idleLift;
       card.position.z = motionRef.current.lift + idleLift * 0.36;
 
-      if (activeRef.current) renderer.render(scene, camera);
-      frameId = requestAnimationFrame(render);
+      renderer.render(scene, camera);
+      scheduleFrame();
     };
-    frameId = requestAnimationFrame(render);
+
+    const handleVisibility = () => {
+      pageVisible = document.visibilityState !== "hidden";
+      if (pageVisible) scheduleFrame();
+      else stopFrame();
+    };
+
+    const intersectionObserver =
+      typeof IntersectionObserver === "undefined"
+        ? null
+        : new IntersectionObserver(
+            ([entry]) => {
+              inViewport = entry?.isIntersecting ?? true;
+              if (inViewport) scheduleFrame();
+              else stopFrame();
+            },
+            { rootMargin: "120px" },
+          );
+    intersectionObserver?.observe(container);
+
+    const handleContextLost = (event: Event) => {
+      event.preventDefault();
+      active = false;
+      stopFrame();
+      setWebglUnavailable(true);
+      onWebGLUnavailableRef.current?.();
+    };
+    canvas.addEventListener("webglcontextlost", handleContextLost);
+    document.addEventListener("visibilitychange", handleVisibility);
+    resumeRenderRef.current = scheduleFrame;
+    scheduleFrame();
 
     return () => {
       active = false;
-      cancelAnimationFrame(frameId);
+      stopFrame();
+      resumeRenderRef.current = () => undefined;
+      document.removeEventListener("visibilitychange", handleVisibility);
+      canvas.removeEventListener("webglcontextlost", handleContextLost);
+      intersectionObserver?.disconnect();
       resizeObserver.disconnect();
       faceGeometry.dispose();
       bodyGeometry.dispose();
@@ -466,6 +566,10 @@ export function ThreeCard({
       backMaterial.dispose();
       capMaterial.dispose();
       goldEdgeMaterial.dispose();
+      if (backTextureAcquired) {
+        releaseCardTexture(CARD_BACK.src);
+        backTextureAcquired = false;
+      }
       renderer.dispose();
       rendererRef.current = null;
       frontMaterialRef.current = null;
@@ -481,7 +585,15 @@ export function ThreeCard({
     readinessRef.current.frontSrc = null;
     readinessRef.current.notifiedSrc = null;
 
-    void getCardTexture(frontSrc, renderer)
+    // 新卡尚未准备好时不继续显示上一张正面；外层卡背占位会覆盖到新纹理首帧。
+    material.map = null;
+    material.emissiveMap = null;
+    material.color.set("#111718");
+    material.emissive.set("#000000");
+    material.needsUpdate = true;
+
+    let textureAcquired = true;
+    void acquireCardTexture(frontSrc, renderer)
       .then((texture) => {
         if (!active) return;
 
@@ -499,6 +611,10 @@ export function ThreeCard({
 
     return () => {
       active = false;
+      if (textureAcquired) {
+        releaseCardTexture(frontSrc);
+        textureAcquired = false;
+      }
     };
   }, [frontSrc, notifyWhenReady, reducedMotion]);
 
@@ -506,7 +622,9 @@ export function ThreeCard({
     <button
       ref={buttonRef}
       type="button"
-      className={`three-card-button${flipping ? " is-flipping" : ""}`}
+      className={`three-card-button${flipping ? " is-flipping" : ""}${
+        webglUnavailable ? " is-static-fallback" : ""
+      }`}
       aria-label={
         interactionLabel ??
         (frontVisible ? "翻到卡片背面" : "翻到卡片正面")
@@ -625,6 +743,22 @@ export function ThreeCard({
       <span className="three-canvas" aria-hidden="true">
         <canvas ref={canvasRef} />
       </span>
+      {webglUnavailable ? (
+        <span className="three-static-fallback" aria-hidden="true">
+          <span
+            className={`three-static-face is-back${
+              frontVisible ? "" : " is-visible"
+            }`}
+            style={{ backgroundImage: `url(${CARD_BACK.src})` }}
+          />
+          <span
+            className={`three-static-face is-front${
+              frontVisible ? " is-visible" : ""
+            }`}
+            style={{ backgroundImage: `url(${frontSrc})` }}
+          />
+        </span>
+      ) : null}
       <span className="sr-only">{frontAlt}</span>
     </button>
   );

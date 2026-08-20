@@ -30,10 +30,14 @@ test("server-renders the draw ritual with a direct gallery entry", async () => {
 
   const html = await response.text();
   assert.match(html, /<title>当下卡 · 回到此刻<\/title>/);
-  assert.match(html, /停一下，抽一张当下卡/);
+  assert.match(html, /<h1 class="sr-only" id="draw-title">抽一张当下卡<\/h1>/);
+  assert.doesNotMatch(html, /停一下，抽一张当下卡/);
   assert.match(html, /浏览全部/);
   assert.match(html, /aria-label="抽一张当下卡"/);
-  assert.match(html, />打开感官，回到此刻<\/span>/);
+  assert.match(html, /正在唤醒此刻/);
+  assert.match(html, /\/cards\/back\/aperture-v1\.webp/);
+  assert.match(html, /https:\/\/presence-cards\.surge\.sh\/og\.png/);
+  assert.match(html, /href="\/favicon\.png"/);
   assert.doesNotMatch(html, /3D LAB|对比实验|窄束高亮/);
 });
 
@@ -43,6 +47,7 @@ test("server-renders a full-screen flowing gallery", async () => {
   const html = await response.text();
 
   assert.match(html, /流动画廊/);
+  assert.match(html, /<title>流动画廊 · 当下卡<\/title>/);
   assert.match(html, /aria-label="全部当下卡"/);
   assert.match(html, /\/cards\/front\/thumb\/senses\.webp/);
   assert.match(html, /让卡片流动 · 轻触展开/);
@@ -74,8 +79,12 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(page, /await import\("\.\/three-card"\)/);
   assert.match(page, /import \{ CARD_BACK, cards \} from "@\/content\/cards"/);
   assert.match(page, /<ThreeCard/);
-  assert.match(page, /const flipDuration = reducedMotion \? 20 : 1500/);
+  assert.match(page, /const flipDuration = reducedMotion \|\| staticFallback \? 180 : 1500/);
   assert.match(page, /preloadCardImages/);
+  assert.match(page, /randomCardIndex\(\)/);
+  assert.match(page, /sessionStorage\.setItem\(DRAW_SESSION_KEY/);
+  assert.match(page, /requestIdleCallback/);
+  assert.match(page, /Promise\.race\(\[textureReady, wait\(800\)\]\)/);
   assert.match(page, /className={`card-load-cover/);
   assert.match(page, /onReady=/);
   assert.doesNotMatch(page, /CardEdges|surface-response|CSS 固定光源/);
@@ -83,6 +92,10 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(gallery, /preloadCardImages/);
   assert.match(gallery, /viewer-card-placeholder/);
   assert.match(gallery, /galleryReady/);
+  assert.match(gallery, /WINDOWED_GALLERY_THRESHOLD = 60/);
+  assert.match(gallery, /new URLSearchParams\(window\.location\.search\)/);
+  assert.match(gallery, /window\.history\.replaceState/);
+  assert.match(gallery, /event\.key === "Tab"/);
 
   assert.match(css, /--card-depth:\s*1px/);
   assert.match(css, /--card-radius:\s*16px/);
@@ -95,7 +108,8 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
 
   assert.match(threeCard, /new WebGLRenderer/);
   assert.match(threeCard, /Math\.min\(Math\.max\(window\.devicePixelRatio, 1\.5\), 2\)/);
-  assert.match(threeCard, /getCardTexture\(CARD_BACK\.src, renderer\)/);
+  assert.match(threeCard, /acquireCardTexture\(CARD_BACK\.src, renderer\)/);
+  assert.match(threeCard, /releaseCardTexture\(CARD_BACK\.src\)/);
   assert.match(threeCard, /color: "#111718"/);
   assert.match(threeCard, /notifyWhenReady/);
   assert.doesNotMatch(threeCard, /TextureLoader/);
@@ -118,14 +132,21 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(threeCard, /const idleTiltX =/);
   assert.match(threeCard, /const idleTiltY =/);
   assert.match(threeCard, /const idleLift =/);
+  assert.match(threeCard, /document\.visibilityState/);
+  assert.match(threeCard, /new IntersectionObserver/);
+  assert.match(threeCard, /webglcontextlost/);
+  assert.match(threeCard, /three-static-fallback/);
   assert.doesNotMatch(threeCard, /onBeforeCompile|vCardDepth|goldCore/);
   assert.doesNotMatch(threeCard, /LineLoop|PointLight/);
   assert.match(threeCard, /flipTurns \* Math\.PI/);
   assert.doesNotMatch(threeCard, /@react-three\/fiber|<Canvas|useFrame|useLoader/);
 
+  assert.match(imageCache, /const MAX_DECODED_IMAGES = 48/);
+  assert.match(imageCache, /const MAX_DECODED_PIXELS = 12_000_000/);
   assert.match(imageCache, /const decodedImageCache = new Map/);
   assert.match(imageCache, /image\.decode/);
   assert.match(imageCache, /Promise\.allSettled/);
+  assert.match(textureCache, /const MAX_UNUSED_TEXTURES = 4/);
   assert.match(textureCache, /const textureCache = new Map/);
   assert.match(textureCache, /texture\.generateMipmaps = false/);
   assert.match(textureCache, /texture\.minFilter = LinearFilter/);
@@ -138,9 +159,12 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(packageJson, /"gsap": "3\.15\.0"/);
   assert.match(packageJson, /"three": "0\.180\.0"/);
   assert.doesNotMatch(packageJson, /@react-three\/fiber/);
+  assert.doesNotMatch(packageJson, /drizzle/);
   await access(new URL("../public/cards/back/aperture-v1.webp", import.meta.url));
   await access(new URL("../public/cards/front/full/senses.webp", import.meta.url));
   await access(new URL("../public/cards/front/thumb/senses.webp", import.meta.url));
+  await access(new URL("../public/favicon.png", import.meta.url));
+  await access(new URL("../public/og.png", import.meta.url));
 
   const chunkDirectory = new URL("../dist/client/_next/static/chunks/", import.meta.url);
   const chunkNames = await readdir(chunkDirectory);

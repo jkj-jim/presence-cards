@@ -2,7 +2,7 @@
 
 一个围绕“活在当下”的响应式卡片网站。访问者通过带仪式感的抽卡过程与一张当下卡相遇，也可以进入画廊安静地浏览全部卡片。
 
-当前已经完成并确认 Three.js 卡片手感，并形成可运行的抽卡页、程序化氛围背景、流动画廊和大图查看器原型。后续开发按整体设计规格继续做内容扩展、性能窗口化和发布收口。
+第一版已经完成：随机抽卡、跨页状态恢复、Three.js 卡片、程序化氛围背景、流动画廊、可分享的卡片查看状态、主题加载／重试和 WebGL 静态降级均已接通。少量卡片使用无缝循环；卡片超过 60 张时自动切换为窗口化轨道和有界图片／纹理缓存。
 
 ## 项目入口
 
@@ -51,7 +51,15 @@ npm run preview:static
 npm run deploy:surge
 ```
 
-默认域名是 `presence-cards.surge.sh`，换域名用 `SURGE_DOMAIN=your-name.surge.sh npm run deploy:surge`。
+默认域名是 `presence-cards.surge.sh`。换域名时同时设置部署目标和社交分享绝对地址：
+
+```bash
+SURGE_DOMAIN=your-name.surge.sh \
+NEXT_PUBLIC_SITE_URL=https://your-name.surge.sh \
+npm run deploy:surge
+```
+
+Surge 会自动为 `gallery.html` 提供 `/gallery` clean URL，并为静态资源应用带 ETag 的 Lucid Caching，不需要在项目里维护另一套缓存头配置。
 静态产物里的资源路径都是根路径绝对地址，所以只能发布在域名根目录，不能放在子路径下。
 
 不带 `STATIC_EXPORT=1` 的 `npm run build` 仍然产出原来的 Cloudflare Worker 构建，两条发布路径互不影响。

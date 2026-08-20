@@ -24,6 +24,7 @@ const ThreeCard = lazy(async () => {
 });
 
 const MINIMUM_COLUMN_LENGTH = 4;
+const WINDOWED_GALLERY_THRESHOLD = 60;
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(false);
@@ -125,6 +126,139 @@ function GalleryTile({
   );
 }
 
+function WindowedGalleryColumn({
+  column,
+  columnIndex,
+  reducedMotion,
+  viewerOpen,
+  onOpen,
+}: {
+  column: number[];
+  columnIndex: number;
+  reducedMotion: boolean;
+  viewerOpen: boolean;
+  onOpen: (index: number, trigger: HTMLButtonElement) => void;
+}) {
+  const columnRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const [slotCount, setSlotCount] = useState(8);
+  const [startIndex, setStartIndex] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const pitchRef = useRef(0);
+  const progressRef = useRef(0);
+  const reverse = columnIndex % 2 === 1;
+
+  useEffect(() => {
+    const element = columnRef.current;
+    if (!element) return;
+
+    const update = () => {
+      const bounds = element.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      const cardHeight = bounds.width * (1672 / 941);
+      const gap = Math.max(11, Math.min(window.innerWidth * 0.017, 24));
+      pitchRef.current = cardHeight + gap;
+      setSlotCount(Math.max(7, Math.ceil(bounds.height / pitchRef.current) + 4));
+    };
+
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    update();
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (reducedMotion || viewerOpen || paused) return;
+    let frame = 0;
+    let frameScheduled = false;
+    let previousTime = performance.now();
+    let previousStep = Math.floor(progressRef.current);
+    const secondsPerCard = 8.4 + columnIndex * 1.15;
+
+    const move = (time: number) => {
+      frameScheduled = false;
+      const pitch = pitchRef.current;
+      const delta = Math.min(0.05, (time - previousTime) / 1000);
+      previousTime = time;
+      if (pitch > 0 && document.visibilityState !== "hidden") {
+        progressRef.current += delta / secondsPerCard;
+        const step = Math.floor(progressRef.current);
+        const remainder = (progressRef.current - step) * pitch;
+        if (step !== previousStep) {
+          previousStep = step;
+          setStartIndex(reverse ? -step : step);
+        }
+        if (trackRef.current) {
+          const offset = reverse ? remainder - pitch : -remainder;
+          trackRef.current.style.transform = `translate3d(0, ${offset}px, 0)`;
+        }
+      }
+      if (document.visibilityState !== "hidden") {
+        frameScheduled = true;
+        frame = requestAnimationFrame(move);
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        if (frameScheduled) cancelAnimationFrame(frame);
+        frameScheduled = false;
+        return;
+      }
+      if (!frameScheduled) {
+        previousTime = performance.now();
+        frameScheduled = true;
+        frame = requestAnimationFrame(move);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    handleVisibility();
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+      if (frameScheduled) cancelAnimationFrame(frame);
+    };
+  }, [columnIndex, paused, reducedMotion, reverse, viewerOpen]);
+
+  const visibleCards = useMemo(
+    () =>
+      Array.from({ length: slotCount }, (_, slot) => {
+        const normalized =
+          ((startIndex + slot) % column.length + column.length) % column.length;
+        return column[normalized];
+      }),
+    [column, slotCount, startIndex],
+  );
+
+  useEffect(() => {
+    void preloadCardImages(
+      [...new Set(visibleCards.map((index) => cards[index].thumbnailSrc))],
+      "auto",
+    );
+  }, [visibleCards]);
+
+  return (
+    <div
+      ref={columnRef}
+      className={`gallery-column is-windowed${reverse ? " is-reverse" : ""}`}
+      onPointerEnter={() => setPaused(true)}
+      onPointerLeave={() => setPaused(false)}
+    >
+      <div className="gallery-window-track" ref={trackRef}>
+        {visibleCards.map((cardIndex, slot) => (
+          <GalleryTile
+            cardIndex={cardIndex}
+            duplicate={false}
+            priority={slot < 3}
+            onOpen={onOpen}
+            key={slot}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function GalleryFlow() {
   const columnCount = useColumnCount();
   const columns = useMemo(() => createColumns(columnCount), [columnCount]);
@@ -134,18 +268,27 @@ export function GalleryFlow() {
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerReady, setViewerReady] = useState(false);
   const [viewerLoadFailed, setViewerLoadFailed] = useState(false);
+  const [viewerStaticFallback, setViewerStaticFallback] = useState(false);
+  const [viewerRetryKey, setViewerRetryKey] = useState(0);
   const [frontVisible, setFrontVisible] = useState(true);
   const [flipTurns, setFlipTurns] = useState(0);
   const [flipping, setFlipping] = useState(false);
   const flipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const viewerTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const viewerPanelRef = useRef<HTMLDivElement | null>(null);
+  const viewerCloseRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     let active = true;
+    const firstScreenSources = [
+      ...new Set(
+        columns.flatMap((column) =>
+          column.slice(0, 3).map((index) => cards[index].thumbnailSrc),
+        ),
+      ),
+    ];
     void preloadCardImages(
-      cards
-        .slice(0, Math.min(cards.length, columnCount * 3))
-        .map((card) => card.thumbnailSrc),
+      firstScreenSources,
       "high",
     ).then(() => {
       if (active) setGalleryReady(true);
@@ -154,10 +297,17 @@ export function GalleryFlow() {
     return () => {
       active = false;
     };
-  }, [columnCount]);
+  }, [columns]);
+
+  const updateCardUrl = useCallback((index: number | null) => {
+    const url = new URL(window.location.href);
+    if (index === null) url.searchParams.delete("card");
+    else url.searchParams.set("card", cards[index].id);
+    window.history.replaceState(window.history.state, "", url);
+  }, []);
 
   const selectCard = useCallback(
-    (index: number) => {
+    (index: number, updateUrl = true) => {
       const normalized = (index + cards.length) % cards.length;
       if (normalized !== selectedIndex) {
         setViewerReady(false);
@@ -168,16 +318,31 @@ export function GalleryFlow() {
       setFrontVisible(true);
       setFlipTurns(0);
       setFlipping(false);
+      if (updateUrl) updateCardUrl(normalized);
     },
-    [selectedIndex],
+    [selectedIndex, updateCardUrl],
   );
 
   const closeViewer = useCallback(() => {
     setViewerOpen(false);
+    updateCardUrl(null);
     requestAnimationFrame(() => {
       viewerTriggerRef.current?.focus({ preventScroll: true });
     });
-  }, []);
+  }, [updateCardUrl]);
+
+  useEffect(() => {
+    const syncViewerFromUrl = () => {
+      const cardId = new URLSearchParams(window.location.search).get("card");
+      const index = cards.findIndex((card) => card.id === cardId);
+      if (index >= 0) selectCard(index, false);
+      else setViewerOpen(false);
+    };
+
+    syncViewerFromUrl();
+    window.addEventListener("popstate", syncViewerFromUrl);
+    return () => window.removeEventListener("popstate", syncViewerFromUrl);
+  }, [selectCard]);
 
   useEffect(() => {
     if (selectedIndex === null || !viewerOpen) return;
@@ -203,9 +368,29 @@ export function GalleryFlow() {
       if (event.key === "ArrowRight") {
         selectCard(selectedIndex + 1);
       }
+      if (event.key === "Tab") {
+        const panel = viewerPanelRef.current;
+        if (!panel) return;
+        const controls = [
+          ...panel.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])',
+          ),
+        ];
+        if (controls.length === 0) return;
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
     };
 
     document.body.classList.add("has-gallery-viewer");
+    requestAnimationFrame(() => viewerCloseRef.current?.focus());
     window.addEventListener("keydown", handleKeyDown);
     return () => {
       document.body.classList.remove("has-gallery-viewer");
@@ -230,7 +415,7 @@ export function GalleryFlow() {
     setFlipping(true);
     setFlipTurns((current) => current + 1);
 
-    if (reducedMotion) {
+    if (reducedMotion || viewerStaticFallback) {
       setFrontVisible(revealFront);
       setFlipping(false);
       return;
@@ -241,6 +426,12 @@ export function GalleryFlow() {
       setFlipping(false);
       flipTimerRef.current = null;
     }, 1500);
+  };
+
+  const retryViewerCard = () => {
+    setViewerReady(false);
+    setViewerLoadFailed(false);
+    setViewerRetryKey((current) => current + 1);
   };
 
   return (
@@ -255,7 +446,10 @@ export function GalleryFlow() {
       ))}
       <Atmosphere dense />
 
-      <header className="site-nav gallery-nav">
+      <header
+        className="site-nav gallery-nav"
+        inert={viewerOpen ? true : undefined}
+      >
         <a className="brand-mark" href="/">
           <span>当下卡</span>
           <small>PRESENCE CARDS</small>
@@ -273,33 +467,45 @@ export function GalleryFlow() {
         className={`gallery-streams${galleryReady ? " is-ready" : ""}`}
         aria-label="全部当下卡"
         aria-busy={!galleryReady}
+        inert={viewerOpen ? true : undefined}
       >
-        {columns.map((column, columnIndex) => (
-          <div
-            className={`gallery-column${columnIndex % 2 ? " is-reverse" : ""}`}
-            style={{
-              "--gallery-speed": `${38 + columnIndex * 7}s`,
-              "--gallery-delay": `${columnIndex * -6.7}s`,
-            } as CSSProperties}
-            key={`${columnCount}-${columnIndex}`}
-          >
-            <div className="gallery-track">
-              {[false, true].map((duplicate) => (
-                <div className="gallery-segment" key={String(duplicate)}>
-                  {column.map((cardIndex, itemIndex) => (
-                    <GalleryTile
-                      cardIndex={cardIndex}
-                      duplicate={duplicate}
-                      priority={!duplicate && itemIndex < 3}
-                      onOpen={openCard}
-                      key={`${duplicate}-${columnIndex}-${itemIndex}-${cardIndex}`}
-                    />
-                  ))}
-                </div>
-              ))}
+        {columns.map((column, columnIndex) =>
+          cards.length > WINDOWED_GALLERY_THRESHOLD ? (
+            <WindowedGalleryColumn
+              column={column}
+              columnIndex={columnIndex}
+              reducedMotion={reducedMotion}
+              viewerOpen={viewerOpen}
+              onOpen={openCard}
+              key={`${columnCount}-${columnIndex}`}
+            />
+          ) : (
+            <div
+              className={`gallery-column${columnIndex % 2 ? " is-reverse" : ""}`}
+              style={{
+                "--gallery-speed": `${38 + columnIndex * 7}s`,
+                "--gallery-delay": `${columnIndex * -6.7}s`,
+              } as CSSProperties}
+              key={`${columnCount}-${columnIndex}`}
+            >
+              <div className="gallery-track">
+                {[false, true].map((duplicate) => (
+                  <div className="gallery-segment" key={String(duplicate)}>
+                    {column.map((cardIndex, itemIndex) => (
+                      <GalleryTile
+                        cardIndex={cardIndex}
+                        duplicate={duplicate}
+                        priority={!duplicate && itemIndex < 3}
+                        onOpen={openCard}
+                        key={`${duplicate}-${columnIndex}-${itemIndex}-${cardIndex}`}
+                      />
+                    ))}
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
+          ),
+        )}
       </section>
 
       <div
@@ -322,24 +528,27 @@ export function GalleryFlow() {
           role="dialog"
           aria-modal={viewerOpen || undefined}
           aria-hidden={!viewerOpen}
+          inert={!viewerOpen ? true : undefined}
           aria-label={`当下卡：${cards[selectedIndex].alt}`}
         >
           <button
             type="button"
             className="viewer-backdrop"
+            tabIndex={-1}
             aria-label="关闭卡片"
             onClick={closeViewer}
           />
-          <div className="viewer-panel">
+          <div className="viewer-panel" ref={viewerPanelRef}>
             <div className="viewer-toolbar">
               <span>{String(selectedIndex + 1).padStart(2, "0")}</span>
-              <button type="button" onClick={closeViewer}>
+              <button type="button" onClick={closeViewer} ref={viewerCloseRef}>
                 关闭
               </button>
             </div>
             <div className="viewer-card-stage">
               <Suspense fallback={null}>
                 <ThreeCard
+                  key={viewerRetryKey}
                   frontSrc={cards[selectedIndex].src}
                   frontAlt={cards[selectedIndex].alt}
                   frontVisible={frontVisible}
@@ -353,6 +562,7 @@ export function GalleryFlow() {
                     setViewerLoadFailed(false);
                   }}
                   onLoadError={() => setViewerLoadFailed(true)}
+                  onWebGLUnavailable={() => setViewerStaticFallback(true)}
                 />
               </Suspense>
               <NextImage
@@ -367,9 +577,19 @@ export function GalleryFlow() {
                 priority
               />
               {!viewerReady ? (
-                <span className="viewer-load-status" role="status">
-                  {viewerLoadFailed ? "素材暂未抵达" : "正在点亮卡面"}
-                </span>
+                viewerLoadFailed ? (
+                  <button
+                    type="button"
+                    className="viewer-load-status is-retry"
+                    onClick={retryViewerCard}
+                  >
+                    素材暂未抵达 · 重试
+                  </button>
+                ) : (
+                  <span className="viewer-load-status" role="status">
+                    正在点亮卡面
+                  </span>
+                )
               ) : null}
             </div>
             <div className="viewer-pagination">

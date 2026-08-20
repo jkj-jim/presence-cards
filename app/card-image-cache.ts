@@ -2,14 +2,63 @@
 
 type ImagePriority = "high" | "low" | "auto";
 
-const decodedImageCache = new Map<string, Promise<HTMLImageElement>>();
+type DecodedImageEntry = {
+  promise: Promise<HTMLImageElement>;
+  settled: boolean;
+  pixels: number;
+};
+
+// 保留当前视口和最近访问所需的解码结果；更早的条目只从内存移除，浏览器 HTTP
+// 缓存仍会复用已下载字节，避免未来数百张卡片长期占据大量解码内存。
+const MAX_DECODED_IMAGES = 48;
+const MAX_DECODED_PIXELS = 12_000_000;
+const decodedImageCache = new Map<string, DecodedImageEntry>();
+
+function touchEntry(src: string, entry: DecodedImageEntry) {
+  decodedImageCache.delete(src);
+  decodedImageCache.set(src, entry);
+}
+
+function trimDecodedImages() {
+  let cachedPixels = [...decodedImageCache.values()].reduce(
+    (total, entry) => total + entry.pixels,
+    0,
+  );
+  if (
+    decodedImageCache.size <= MAX_DECODED_IMAGES &&
+    cachedPixels <= MAX_DECODED_PIXELS
+  ) {
+    return;
+  }
+
+  for (const [src, entry] of decodedImageCache) {
+    if (!entry.settled) continue;
+    decodedImageCache.delete(src);
+    cachedPixels -= entry.pixels;
+    if (
+      decodedImageCache.size <= MAX_DECODED_IMAGES &&
+      cachedPixels <= MAX_DECODED_PIXELS
+    ) {
+      break;
+    }
+  }
+}
 
 export function preloadCardImage(
   src: string,
   priority: ImagePriority = "auto",
 ) {
   const cached = decodedImageCache.get(src);
-  if (cached) return cached;
+  if (cached) {
+    touchEntry(src, cached);
+    return cached.promise;
+  }
+
+  const entry: DecodedImageEntry = {
+    settled: false,
+    pixels: 0,
+    promise: Promise.resolve(null as unknown as HTMLImageElement),
+  };
 
   const request = new Promise<HTMLImageElement>((resolve, reject) => {
     const image = new Image();
@@ -54,13 +103,21 @@ export function preloadCardImage(
       if (image.naturalWidth > 0) finish();
       else fail();
     }
-  }).catch((error) => {
-    // 失败结果不写死在缓存中，之后的抽卡或重新进入查看器仍可重试。
-    decodedImageCache.delete(src);
-    throw error;
-  });
+  })
+    .then((image) => {
+      entry.settled = true;
+      entry.pixels = image.naturalWidth * image.naturalHeight;
+      trimDecodedImages();
+      return image;
+    })
+    .catch((error) => {
+      // 失败结果不写死在缓存中，之后的抽卡或重新进入查看器仍可重试。
+      decodedImageCache.delete(src);
+      throw error;
+    });
 
-  decodedImageCache.set(src, request);
+  entry.promise = request;
+  decodedImageCache.set(src, entry);
   return request;
 }
 
