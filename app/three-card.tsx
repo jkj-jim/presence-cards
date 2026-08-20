@@ -1,6 +1,7 @@
 "use client";
 
 import { CARD_BACK } from "@/content/cards";
+import { getCardTexture } from "@/app/card-texture-cache";
 import { gsap } from "gsap";
 import {
   AmbientLight,
@@ -8,7 +9,6 @@ import {
   ExtrudeGeometry,
   Group,
   HemisphereLight,
-  LinearFilter,
   MathUtils,
   Mesh,
   MeshPhysicalMaterial,
@@ -19,11 +19,9 @@ import {
   ShapeGeometry,
   SpotLight,
   SRGBColorSpace,
-  Texture,
-  TextureLoader,
   WebGLRenderer,
 } from "three";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 const CARD_WIDTH = 1.54;
 const CARD_HEIGHT = 2.74;
@@ -105,16 +103,6 @@ function createBodyGeometry() {
   return geometry;
 }
 
-function prepareTexture(texture: Texture, renderer: WebGLRenderer) {
-  texture.colorSpace = SRGBColorSpace;
-  texture.generateMipmaps = false;
-  texture.minFilter = LinearFilter;
-  texture.magFilter = LinearFilter;
-  texture.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
-  texture.needsUpdate = true;
-  return texture;
-}
-
 export function ThreeCard({
   frontSrc,
   frontAlt,
@@ -122,8 +110,11 @@ export function ThreeCard({
   flipTurns,
   flipping,
   reducedMotion,
+  active = true,
   onFlip,
   interactionLabel,
+  onReady,
+  onLoadError,
 }: {
   frontSrc: string;
   frontAlt: string;
@@ -131,8 +122,11 @@ export function ThreeCard({
   flipTurns: number;
   flipping: boolean;
   reducedMotion: boolean;
+  active?: boolean;
   onFlip: () => void;
   interactionLabel?: string;
+  onReady?: () => void;
+  onLoadError?: () => void;
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -147,14 +141,51 @@ export function ThreeCard({
   const suppressClickRef = useRef(false);
   const lastPointerWasTouchRef = useRef(false);
   const flippingRef = useRef(flipping);
+  const activeRef = useRef(active);
   const motionRef = useRef({ flip: flipTurns * Math.PI, lift: 0 });
   const frontMaterialRef = useRef<MeshPhysicalMaterial | null>(null);
-  const frontTextureRef = useRef<Texture | null>(null);
   const rendererRef = useRef<WebGLRenderer | null>(null);
+  const requestedFrontSrcRef = useRef(frontSrc);
+  const onReadyRef = useRef(onReady);
+  const onLoadErrorRef = useRef(onLoadError);
+  const readinessRef = useRef({
+    back: false,
+    frontSrc: null as string | null,
+    notifiedSrc: null as string | null,
+  });
+
+  const notifyWhenReady = useCallback((src: string) => {
+    const readiness = readinessRef.current;
+    if (
+      !readiness.back ||
+      readiness.frontSrc !== src ||
+      readiness.notifiedSrc === src
+    ) {
+      return;
+    }
+
+    readiness.notifiedSrc = src;
+    requestAnimationFrame(() => {
+      if (buttonRef.current) onReadyRef.current?.();
+    });
+  }, []);
+
+  useEffect(() => {
+    requestedFrontSrcRef.current = frontSrc;
+  }, [frontSrc]);
+
+  useEffect(() => {
+    onReadyRef.current = onReady;
+    onLoadErrorRef.current = onLoadError;
+  }, [onLoadError, onReady]);
 
   useEffect(() => {
     flippingRef.current = flipping;
   }, [flipping]);
+
+  useEffect(() => {
+    activeRef.current = active;
+  }, [active]);
 
   useEffect(() => {
     const targetFlip = flipTurns * Math.PI;
@@ -183,7 +214,9 @@ export function ThreeCard({
         0.75,
       );
 
-    return () => timeline.kill();
+    return () => {
+      timeline.kill();
+    };
   }, [flipTurns, reducedMotion]);
 
   useEffect(() => {
@@ -302,7 +335,8 @@ export function ThreeCard({
 
     const faceGeometry = createFaceGeometry();
     const frontMaterial = new MeshPhysicalMaterial({
-      color: "#ffffff",
+      // 纹理首帧尚未上传到 GPU 时保持暗色实体，不让默认白材质闪现。
+      color: "#111718",
       emissive: "#000000",
       emissiveIntensity: LIGHTING.faceEmission,
       roughness: 0.7,
@@ -312,6 +346,11 @@ export function ThreeCard({
     });
     const backMaterial = frontMaterial.clone();
     frontMaterialRef.current = frontMaterial;
+    readinessRef.current = {
+      back: false,
+      frontSrc: null,
+      notifiedSrc: null,
+    };
 
     const frontFace = new Mesh(faceGeometry, frontMaterial);
     frontFace.position.z = FACE_OFFSET;
@@ -322,17 +361,21 @@ export function ThreeCard({
     backFace.rotation.y = Math.PI;
     card.add(backFace);
 
-    const textureLoader = new TextureLoader();
-    const backTexture = textureLoader.load(
-      CARD_BACK.src,
-      (texture) => {
-        prepareTexture(texture, renderer);
+    let active = true;
+    void getCardTexture(CARD_BACK.src, renderer)
+      .then((texture) => {
+        if (!active) return;
         backMaterial.map = texture;
+        backMaterial.color.set("#ffffff");
         backMaterial.emissive.set("#ffffff");
         backMaterial.emissiveMap = texture;
         backMaterial.needsUpdate = true;
-      },
-    );
+        readinessRef.current.back = true;
+        notifyWhenReady(requestedFrontSrcRef.current);
+      })
+      .catch(() => {
+        if (active) onLoadErrorRef.current?.();
+      });
 
     scene.add(new AmbientLight("#f5f8f5", LIGHTING.ambient));
     scene.add(
@@ -385,14 +428,14 @@ export function ThreeCard({
           : MathUtils.clamp(1 - interactionWeight, 0, 1);
       const seconds = time / 1000;
       const idleTiltX =
-        Math.sin(seconds * 0.38) * 0.55 +
-        Math.sin(seconds * 0.17 + 0.8) * 0.18;
+        Math.sin(seconds * 0.38) * 0.88 +
+        Math.sin(seconds * 0.17 + 0.8) * 0.3;
       const idleTiltY =
-        Math.sin(seconds * 0.31 + 1.2) * 0.92 +
-        Math.sin(seconds * 0.19) * 0.24;
+        Math.sin(seconds * 0.31 + 1.2) * 1.36 +
+        Math.sin(seconds * 0.19) * 0.42;
       const idleLift =
-        (Math.sin(seconds * 0.52) * 0.008 +
-          Math.sin(seconds * 0.23 + 0.6) * 0.004) *
+        (Math.sin(seconds * 0.52) * 0.013 +
+          Math.sin(seconds * 0.23 + 0.6) * 0.006) *
         idleWeight;
       const targetX = reducedMotion
         ? 0
@@ -408,16 +451,15 @@ export function ThreeCard({
       card.position.y = motionRef.current.lift * 0.18 + idleLift;
       card.position.z = motionRef.current.lift + idleLift * 0.36;
 
-      renderer.render(scene, camera);
+      if (activeRef.current) renderer.render(scene, camera);
       frameId = requestAnimationFrame(render);
     };
     frameId = requestAnimationFrame(render);
 
     return () => {
+      active = false;
       cancelAnimationFrame(frameId);
       resizeObserver.disconnect();
-      frontTextureRef.current?.dispose();
-      backTexture.dispose();
       faceGeometry.dispose();
       bodyGeometry.dispose();
       frontMaterial.dispose();
@@ -428,7 +470,7 @@ export function ThreeCard({
       rendererRef.current = null;
       frontMaterialRef.current = null;
     };
-  }, [reducedMotion]);
+  }, [notifyWhenReady, reducedMotion]);
 
   useEffect(() => {
     const renderer = rendererRef.current;
@@ -436,26 +478,29 @@ export function ThreeCard({
     if (!renderer || !material) return;
 
     let active = true;
-    const nextTexture = new TextureLoader().load(frontSrc, (texture) => {
-      if (!active) {
-        texture.dispose();
-        return;
-      }
+    readinessRef.current.frontSrc = null;
+    readinessRef.current.notifiedSrc = null;
 
-      prepareTexture(texture, renderer);
-      frontTextureRef.current?.dispose();
-      frontTextureRef.current = texture;
-      material.map = texture;
-      material.emissive.set("#ffffff");
-      material.emissiveMap = texture;
-      material.needsUpdate = true;
-    });
+    void getCardTexture(frontSrc, renderer)
+      .then((texture) => {
+        if (!active) return;
+
+        material.map = texture;
+        material.color.set("#ffffff");
+        material.emissive.set("#ffffff");
+        material.emissiveMap = texture;
+        material.needsUpdate = true;
+        readinessRef.current.frontSrc = frontSrc;
+        notifyWhenReady(frontSrc);
+      })
+      .catch(() => {
+        if (active) onLoadErrorRef.current?.();
+      });
 
     return () => {
       active = false;
-      if (frontTextureRef.current !== nextTexture) nextTexture.dispose();
     };
-  }, [frontSrc, reducedMotion]);
+  }, [frontSrc, notifyWhenReady, reducedMotion]);
 
   return (
     <button

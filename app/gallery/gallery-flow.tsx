@@ -1,11 +1,16 @@
 "use client";
 
 import { Atmosphere } from "@/app/atmosphere";
+import {
+  preloadCardImage,
+  preloadCardImages,
+} from "@/app/card-image-cache";
 import { cards } from "@/content/cards";
 import NextImage from "next/image";
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -76,7 +81,7 @@ function GalleryTile({
   cardIndex: number;
   duplicate: boolean;
   priority: boolean;
-  onOpen: (index: number) => void;
+  onOpen: (index: number, trigger: HTMLButtonElement) => void;
 }) {
   const card = cards[cardIndex];
 
@@ -87,7 +92,7 @@ function GalleryTile({
       aria-label={`打开当下卡：${card.alt}`}
       aria-hidden={duplicate || undefined}
       tabIndex={duplicate ? -1 : 0}
-      onClick={() => onOpen(cardIndex)}
+      onClick={(event) => onOpen(cardIndex, event.currentTarget)}
       onPointerMove={(event) => {
         if (event.pointerType !== "mouse") return;
         const bounds = event.currentTarget.getBoundingClientRect();
@@ -124,33 +129,79 @@ export function GalleryFlow() {
   const columnCount = useColumnCount();
   const columns = useMemo(() => createColumns(columnCount), [columnCount]);
   const reducedMotion = useReducedMotion();
+  const [galleryReady, setGalleryReady] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerReady, setViewerReady] = useState(false);
+  const [viewerLoadFailed, setViewerLoadFailed] = useState(false);
   const [frontVisible, setFrontVisible] = useState(true);
   const [flipTurns, setFlipTurns] = useState(0);
   const [flipping, setFlipping] = useState(false);
   const flipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const viewerTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    cards.slice(0, Math.min(cards.length, columnCount * 3)).forEach((card) => {
-      const image = new Image();
-      image.src = card.thumbnailSrc;
+    let active = true;
+    void preloadCardImages(
+      cards
+        .slice(0, Math.min(cards.length, columnCount * 3))
+        .map((card) => card.thumbnailSrc),
+      "high",
+    ).then(() => {
+      if (active) setGalleryReady(true);
     });
+
+    return () => {
+      active = false;
+    };
   }, [columnCount]);
 
+  const selectCard = useCallback(
+    (index: number) => {
+      const normalized = (index + cards.length) % cards.length;
+      if (normalized !== selectedIndex) {
+        setViewerReady(false);
+        setViewerLoadFailed(false);
+      }
+      setSelectedIndex(normalized);
+      setViewerOpen(true);
+      setFrontVisible(true);
+      setFlipTurns(0);
+      setFlipping(false);
+    },
+    [selectedIndex],
+  );
+
+  const closeViewer = useCallback(() => {
+    setViewerOpen(false);
+    requestAnimationFrame(() => {
+      viewerTriggerRef.current?.focus({ preventScroll: true });
+    });
+  }, []);
+
   useEffect(() => {
-    if (selectedIndex === null) return;
+    if (selectedIndex === null || !viewerOpen) return;
+    let active = true;
+
+    void preloadCardImage(cards[selectedIndex].src, "high").catch(() => {
+      if (active) setViewerLoadFailed(true);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [selectedIndex, viewerOpen]);
+
+  useEffect(() => {
+    if (selectedIndex === null || !viewerOpen) return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSelectedIndex(null);
+      if (event.key === "Escape") closeViewer();
       if (event.key === "ArrowLeft") {
-        setSelectedIndex((current) =>
-          current === null ? null : (current - 1 + cards.length) % cards.length,
-        );
+        selectCard(selectedIndex - 1);
       }
       if (event.key === "ArrowRight") {
-        setSelectedIndex((current) =>
-          current === null ? null : (current + 1) % cards.length,
-        );
+        selectCard(selectedIndex + 1);
       }
     };
 
@@ -160,7 +211,7 @@ export function GalleryFlow() {
       document.body.classList.remove("has-gallery-viewer");
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [selectedIndex]);
+  }, [closeViewer, selectCard, selectedIndex, viewerOpen]);
 
   useEffect(() => {
     return () => {
@@ -168,11 +219,9 @@ export function GalleryFlow() {
     };
   }, []);
 
-  const openCard = (index: number) => {
-    setSelectedIndex(index);
-    setFrontVisible(true);
-    setFlipTurns(0);
-    setFlipping(false);
+  const openCard = (index: number, trigger: HTMLButtonElement) => {
+    viewerTriggerRef.current = trigger;
+    selectCard(index);
   };
 
   const flipCard = () => {
@@ -196,6 +245,14 @@ export function GalleryFlow() {
 
   return (
     <main className="gallery-page">
+      {cards.slice(0, 15).map((card) => (
+        <link
+          rel="preload"
+          as="image"
+          href={card.thumbnailSrc}
+          key={card.thumbnailSrc}
+        />
+      ))}
       <Atmosphere dense />
 
       <header className="site-nav gallery-nav">
@@ -212,7 +269,11 @@ export function GalleryFlow() {
         </a>
       </header>
 
-      <section className="gallery-streams" aria-label="全部当下卡">
+      <section
+        className={`gallery-streams${galleryReady ? " is-ready" : ""}`}
+        aria-label="全部当下卡"
+        aria-busy={!galleryReady}
+      >
         {columns.map((column, columnIndex) => (
           <div
             className={`gallery-column${columnIndex % 2 ? " is-reverse" : ""}`}
@@ -241,66 +302,86 @@ export function GalleryFlow() {
         ))}
       </section>
 
+      <div
+        className={`gallery-load-cover${galleryReady ? " is-ready" : ""}`}
+        role="status"
+        aria-live="polite"
+        aria-hidden={galleryReady || undefined}
+      >
+        <span className="gallery-load-sigil" aria-hidden="true">
+          <i />
+        </span>
+        <small>正在铺开画廊</small>
+      </div>
+
       <p className="gallery-caption">让卡片流动 · 轻触展开</p>
 
       {selectedIndex !== null ? (
         <section
-          className="gallery-viewer"
+          className={`gallery-viewer${viewerOpen ? " is-open" : ""}`}
           role="dialog"
-          aria-modal="true"
+          aria-modal={viewerOpen || undefined}
+          aria-hidden={!viewerOpen}
           aria-label={`当下卡：${cards[selectedIndex].alt}`}
         >
           <button
             type="button"
             className="viewer-backdrop"
             aria-label="关闭卡片"
-            onClick={() => setSelectedIndex(null)}
+            onClick={closeViewer}
           />
           <div className="viewer-panel">
             <div className="viewer-toolbar">
               <span>{String(selectedIndex + 1).padStart(2, "0")}</span>
-              <button type="button" onClick={() => setSelectedIndex(null)}>
+              <button type="button" onClick={closeViewer}>
                 关闭
               </button>
             </div>
             <div className="viewer-card-stage">
-              <Suspense
-                fallback={
-                  <NextImage
-                    className="viewer-static-card"
-                    src={cards[selectedIndex].src}
-                    alt={cards[selectedIndex].alt}
-                    width={941}
-                    height={1672}
-                    unoptimized
-                  />
-                }
-              >
+              <Suspense fallback={null}>
                 <ThreeCard
                   frontSrc={cards[selectedIndex].src}
                   frontAlt={cards[selectedIndex].alt}
                   frontVisible={frontVisible}
                   flipTurns={flipTurns}
                   flipping={flipping}
+                  active={viewerOpen}
                   reducedMotion={reducedMotion}
                   onFlip={flipCard}
+                  onReady={() => {
+                    setViewerReady(true);
+                    setViewerLoadFailed(false);
+                  }}
+                  onLoadError={() => setViewerLoadFailed(true)}
                 />
               </Suspense>
+              <NextImage
+                className={`viewer-static-card viewer-card-placeholder${
+                  viewerReady ? " is-ready" : ""
+                }`}
+                src={cards[selectedIndex].thumbnailSrc}
+                alt=""
+                width={480}
+                height={853}
+                unoptimized
+                priority
+              />
+              {!viewerReady ? (
+                <span className="viewer-load-status" role="status">
+                  {viewerLoadFailed ? "素材暂未抵达" : "正在点亮卡面"}
+                </span>
+              ) : null}
             </div>
             <div className="viewer-pagination">
               <button
                 type="button"
-                onClick={() =>
-                  setSelectedIndex(
-                    (selectedIndex - 1 + cards.length) % cards.length,
-                  )
-                }
+                onClick={() => selectCard(selectedIndex - 1)}
               >
                 上一张
               </button>
               <button
                 type="button"
-                onClick={() => setSelectedIndex((selectedIndex + 1) % cards.length)}
+                onClick={() => selectCard(selectedIndex + 1)}
               >
                 下一张
               </button>

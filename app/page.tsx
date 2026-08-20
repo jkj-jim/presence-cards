@@ -1,6 +1,10 @@
 "use client";
 
 import { Atmosphere } from "@/app/atmosphere";
+import {
+  preloadCardImage,
+  preloadCardImages,
+} from "@/app/card-image-cache";
 import { CARD_BACK, cards } from "@/content/cards";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
@@ -25,16 +29,6 @@ function useReducedMotion() {
   return reduced;
 }
 
-function preloadImage(src: string) {
-  return new Promise<void>((resolve) => {
-    const image = new Image();
-    image.onload = () => resolve();
-    image.onerror = () => resolve();
-    image.src = src;
-    if (image.complete) resolve();
-  });
-}
-
 function chooseNextCard(current: number) {
   if (cards.length < 2) return current;
   let next = Math.floor(Math.random() * cards.length);
@@ -47,23 +41,24 @@ export default function Home() {
   const [frontVisible, setFrontVisible] = useState(false);
   const [flipTurns, setFlipTurns] = useState(1);
   const [phase, setPhase] = useState<DrawPhase>("ready");
+  const [cardReady, setCardReady] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const reducedMotion = useReducedMotion();
   const sequenceRef = useRef(0);
   const card = cards[cardIndex];
   const moving = phase === "returning" || phase === "revealing";
 
   useEffect(() => {
-    void preloadImage(card.src);
+    void preloadCardImage(card.src, "high").catch(() => {
+      setLoadFailed(true);
+    });
   }, [card.src]);
 
   useEffect(() => {
-    const preloadTimer = window.setTimeout(() => {
-      cards.slice(0, 15).forEach((galleryCard) => {
-        void preloadImage(galleryCard.thumbnailSrc);
-      });
-    }, 900);
-
-    return () => window.clearTimeout(preloadTimer);
+    // 当前素材量很小，首页进入后一次解码全部缩略图，进入画廊时可直接铺满。
+    void preloadCardImages(
+      cards.slice(0, 15).map((galleryCard) => galleryCard.thumbnailSrc),
+    );
   }, []);
 
   useEffect(() => {
@@ -76,14 +71,16 @@ export default function Home() {
     new Promise<void>((resolve) => window.setTimeout(resolve, duration));
 
   const drawCard = async () => {
-    if (moving) return;
+    if (moving || !cardReady) return;
     const sequence = sequenceRef.current + 1;
     sequenceRef.current = sequence;
     const flipDuration = reducedMotion ? 20 : 1500;
 
     if (phase === "settled") {
       const nextIndex = chooseNextCard(cardIndex);
-      const nextImage = preloadImage(cards[nextIndex].src);
+      const nextImage = preloadCardImage(cards[nextIndex].src, "high").catch(
+        () => undefined,
+      );
       setPhase("returning");
       setFlipTurns((current) => current + 1);
       await Promise.all([wait(flipDuration), nextImage]);
@@ -105,6 +102,8 @@ export default function Home() {
 
   return (
     <main className="draw-page">
+      <link rel="preload" as="image" href={CARD_BACK.src} />
+      <link rel="preload" as="image" href={cards[0].src} />
       <Atmosphere />
 
       <header className="site-nav">
@@ -129,29 +128,44 @@ export default function Home() {
           <span className="ritual-orbit orbit-two" aria-hidden="true" />
           <span className="ritual-orbit orbit-three" aria-hidden="true" />
           <div className="three-stage">
-            <Suspense
-              fallback={
-                <div
-                  className="three-card-loading is-card-back"
-                  role="img"
-                  aria-label={CARD_BACK.alt}
-                  style={{ backgroundImage: `url(${CARD_BACK.src})` }}
-                />
-              }
-            >
+            <Suspense fallback={null}>
               <ThreeCard
                 frontSrc={card.src}
                 frontAlt={card.alt}
                 frontVisible={frontVisible}
                 flipTurns={flipTurns}
-                flipping={moving}
+                flipping={moving || !cardReady}
                 reducedMotion={reducedMotion}
                 onFlip={drawCard}
+                onReady={() => {
+                  setCardReady(true);
+                  setLoadFailed(false);
+                }}
+                onLoadError={() => setLoadFailed(true)}
                 interactionLabel={
                   phase === "ready" ? "抽一张当下卡" : "再抽一张当下卡"
                 }
               />
             </Suspense>
+            <div
+              className={`card-load-cover${cardReady ? " is-ready" : ""}`}
+              role="status"
+              aria-live="polite"
+              aria-hidden={cardReady || undefined}
+            >
+              <div
+                className="three-card-loading is-card-back"
+                role="img"
+                aria-label={CARD_BACK.alt}
+                style={{ backgroundImage: `url(${CARD_BACK.src})` }}
+              />
+              <span className="card-load-sigil" aria-hidden="true">
+                <i />
+              </span>
+              <small>
+                {loadFailed ? "素材暂未抵达，请刷新重试" : "正在唤醒此刻"}
+              </small>
+            </div>
           </div>
         </div>
 
@@ -160,13 +174,23 @@ export default function Home() {
             type="button"
             className="draw-button"
             onClick={drawCard}
-            disabled={moving}
+            disabled={moving || !cardReady}
           >
-            <span>{phase === "ready" ? "抽一张" : "再抽一张"}</span>
+            <span>
+              {!cardReady
+                ? "准备中"
+                : phase === "ready"
+                  ? "抽一张"
+                  : "再抽一张"}
+            </span>
             <i aria-hidden="true" />
           </button>
           <p aria-live="polite">
-            {moving
+            {!cardReady
+              ? loadFailed
+                ? "卡片素材加载失败"
+                : "正在预载卡片与画廊缩略图"
+              : moving
               ? phase === "returning"
                 ? "让卡片回到暗处"
                 : "让这一刻显现"

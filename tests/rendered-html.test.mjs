@@ -49,10 +49,22 @@ test("server-renders a full-screen flowing gallery", async () => {
   assert.doesNotMatch(html, /carousel|banner/i);
 });
 
-test("keeps the lean Three.js material and motion constraints explicit", async () => {
-  const [page, threeCard, cards, css, packageJson] = await Promise.all([
+test("keeps the lean Three.js material, shared cache, and motion constraints explicit", async () => {
+  const [
+    page,
+    gallery,
+    threeCard,
+    imageCache,
+    textureCache,
+    cards,
+    css,
+    packageJson,
+  ] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/gallery/gallery-flow.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/three-card.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/card-image-cache.ts", import.meta.url), "utf8"),
+    readFile(new URL("../app/card-texture-cache.ts", import.meta.url), "utf8"),
     readFile(new URL("../content/cards.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/globals.css", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
@@ -63,7 +75,14 @@ test("keeps the lean Three.js material and motion constraints explicit", async (
   assert.match(page, /import \{ CARD_BACK, cards \} from "@\/content\/cards"/);
   assert.match(page, /<ThreeCard/);
   assert.match(page, /const flipDuration = reducedMotion \? 20 : 1500/);
+  assert.match(page, /preloadCardImages/);
+  assert.match(page, /className={`card-load-cover/);
+  assert.match(page, /onReady=/);
   assert.doesNotMatch(page, /CardEdges|surface-response|CSS 固定光源/);
+
+  assert.match(gallery, /preloadCardImages/);
+  assert.match(gallery, /viewer-card-placeholder/);
+  assert.match(gallery, /galleryReady/);
 
   assert.match(css, /--card-depth:\s*1px/);
   assert.match(css, /--card-radius:\s*16px/);
@@ -76,9 +95,10 @@ test("keeps the lean Three.js material and motion constraints explicit", async (
 
   assert.match(threeCard, /new WebGLRenderer/);
   assert.match(threeCard, /Math\.min\(Math\.max\(window\.devicePixelRatio, 1\.5\), 2\)/);
-  assert.match(threeCard, /texture\.generateMipmaps = false/);
-  assert.match(threeCard, /texture\.minFilter = LinearFilter/);
-  assert.match(threeCard, /texture\.anisotropy = Math\.min\(16/);
+  assert.match(threeCard, /getCardTexture\(CARD_BACK\.src, renderer\)/);
+  assert.match(threeCard, /color: "#111718"/);
+  assert.match(threeCard, /notifyWhenReady/);
+  assert.doesNotMatch(threeCard, /TextureLoader/);
   assert.match(threeCard, /const CARD_DEPTH = 0\.005/);
   assert.match(threeCard, /const POINTER_RELEASE_RATIO = 0\.52/);
   assert.match(threeCard, /const LIGHTING =/);
@@ -102,6 +122,14 @@ test("keeps the lean Three.js material and motion constraints explicit", async (
   assert.doesNotMatch(threeCard, /LineLoop|PointLight/);
   assert.match(threeCard, /flipTurns \* Math\.PI/);
   assert.doesNotMatch(threeCard, /@react-three\/fiber|<Canvas|useFrame|useLoader/);
+
+  assert.match(imageCache, /const decodedImageCache = new Map/);
+  assert.match(imageCache, /image\.decode/);
+  assert.match(imageCache, /Promise\.allSettled/);
+  assert.match(textureCache, /const textureCache = new Map/);
+  assert.match(textureCache, /texture\.generateMipmaps = false/);
+  assert.match(textureCache, /texture\.minFilter = LinearFilter/);
+  assert.match(textureCache, /renderer\.capabilities\.getMaxAnisotropy/);
 
   assert.match(cards, /\/cards\/front\/full\/senses\.webp/);
   assert.match(cards, /\/cards\/front\/thumb\/senses\.webp/);

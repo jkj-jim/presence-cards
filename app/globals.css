@@ -313,6 +313,94 @@ a {
   animation: back-awaiting 2.2s ease-in-out infinite alternate;
 }
 
+.card-load-cover {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--card-radius);
+  background: #060909;
+  box-shadow: 0 19px 30px rgba(0, 0, 0, 0.58);
+  opacity: 1;
+  transition:
+    opacity 360ms ease,
+    visibility 0s linear 0s;
+}
+
+.card-load-cover.is-ready {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 360ms ease,
+    visibility 0s linear 360ms;
+}
+
+.card-load-cover .three-card-loading {
+  position: absolute;
+  inset: 0;
+}
+
+.card-load-cover::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    circle at 50% 49%,
+    rgba(230, 201, 137, 0.13),
+    transparent 24%
+  );
+  animation: loading-light 1.8s ease-in-out infinite alternate;
+}
+
+.card-load-sigil,
+.gallery-load-sigil {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: 50%;
+  width: 3.4rem;
+  aspect-ratio: 1;
+  border: 1px solid rgba(232, 204, 143, 0.32);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  animation: loading-orbit 2.6s linear infinite;
+}
+
+.card-load-sigil::before,
+.gallery-load-sigil::before {
+  content: "";
+  position: absolute;
+  inset: 0.42rem;
+  border: 1px solid rgba(190, 218, 211, 0.18);
+  border-radius: 50%;
+}
+
+.card-load-sigil i,
+.gallery-load-sigil i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 0.34rem;
+  aspect-ratio: 1;
+  background: var(--gold-bright);
+  box-shadow: 0 0 16px rgba(239, 210, 138, 0.72);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.card-load-cover small {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  bottom: 1.15rem;
+  left: 0;
+  color: rgba(242, 228, 199, 0.62);
+  font-size: 0.54rem;
+  letter-spacing: 0.22em;
+  text-align: center;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+}
+
 .three-card-button {
   --three-shadow-x: 0px;
   --three-shadow-y: 13px;
@@ -498,6 +586,16 @@ a {
   mask-image: linear-gradient(180deg, transparent 0%, #000 7% 93%, transparent 100%);
   transform: rotate(-2.4deg) scale(1.055);
   transform-origin: center;
+  opacity: 0;
+  transition:
+    opacity 680ms ease,
+    filter 680ms ease;
+  filter: blur(5px);
+}
+
+.gallery-streams.is-ready {
+  opacity: 1;
+  filter: blur(0);
 }
 
 .gallery-column {
@@ -621,6 +719,49 @@ a {
   white-space: nowrap;
 }
 
+.gallery-load-cover {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(
+    circle at center,
+    rgba(45, 58, 57, 0.42),
+    rgba(8, 13, 14, 0.14) 34%,
+    transparent 66%
+  );
+  opacity: 1;
+  pointer-events: none;
+  transition:
+    opacity 520ms ease,
+    visibility 0s linear 0s;
+}
+
+.gallery-load-cover.is-ready {
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 520ms ease,
+    visibility 0s linear 520ms;
+}
+
+.gallery-load-cover .gallery-load-sigil {
+  position: relative;
+  top: auto;
+  left: auto;
+  width: 4.2rem;
+  transform: none;
+}
+
+.gallery-load-cover small {
+  position: absolute;
+  top: calc(50% + 3.4rem);
+  color: rgba(239, 226, 199, 0.56);
+  font-size: 0.56rem;
+  letter-spacing: 0.25em;
+}
+
 /* Gallery viewer */
 
 .gallery-viewer {
@@ -630,6 +771,15 @@ a {
   display: grid;
   place-items: center;
   padding: 1rem;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.gallery-viewer.is-open {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
   animation: viewer-enter 320ms ease both;
 }
 
@@ -682,6 +832,7 @@ a {
 }
 
 .viewer-card-stage {
+  position: relative;
   width: min(58vw, 19.5rem);
   aspect-ratio: 941 / 1672;
 }
@@ -696,6 +847,41 @@ a {
   display: block;
   border-radius: var(--card-radius);
   object-fit: cover;
+}
+
+.viewer-card-placeholder {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  background: #091011;
+  box-shadow: 0 19px 34px rgba(0, 0, 0, 0.56);
+  opacity: 1;
+  pointer-events: none;
+  transition:
+    opacity 260ms ease,
+    visibility 0s linear 0s;
+}
+
+.viewer-card-placeholder.is-ready {
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 260ms ease,
+    visibility 0s linear 260ms;
+}
+
+.viewer-load-status {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  bottom: 1.15rem;
+  left: 0;
+  color: rgba(246, 234, 209, 0.66);
+  font-size: 0.54rem;
+  letter-spacing: 0.2em;
+  text-align: center;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.92);
+  pointer-events: none;
 }
 
 .viewer-pagination {
@@ -768,6 +954,33 @@ a {
   }
   to {
     filter: brightness(1.06);
+  }
+}
+
+@keyframes loading-light {
+  from {
+    opacity: 0.42;
+    transform: scale(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+@keyframes loading-orbit {
+  to {
+    transform: translate(-50%, -50%) rotate(360deg);
+  }
+}
+
+.gallery-load-cover .gallery-load-sigil {
+  animation-name: gallery-loading-orbit;
+}
+
+@keyframes gallery-loading-orbit {
+  to {
+    transform: rotate(360deg);
   }
 }
 
