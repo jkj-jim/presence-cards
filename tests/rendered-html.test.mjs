@@ -33,6 +33,7 @@ test("server-renders the draw ritual with a direct gallery entry", async () => {
   assert.match(html, /<h1 class="sr-only" id="draw-title">抽一张当下卡<\/h1>/);
   assert.doesNotMatch(html, /停一下，抽一张当下卡/);
   assert.match(html, /浏览全部/);
+  assert.doesNotMatch(html, /↗/);
   assert.match(html, /aria-label="抽一张当下卡"/);
   assert.match(html, /正在唤醒此刻/);
   assert.match(html, /\/cards\/back\/aperture-v1\.webp/);
@@ -82,16 +83,26 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(page, /const flipDuration = reducedMotion \|\| staticFallback \? 180 : 1500/);
   assert.match(page, /preloadCardImages/);
   assert.match(page, /randomCardIndex\(\)/);
+  assert.match(page, /const DRAW_PREFETCH_COUNT = 3/);
+  assert.match(page, /drawQueueRef/);
+  assert.match(page, /shuffledCardIndices/);
+  assert.match(page, /preloadDrawQueue\(drawQueueRef\.current\)/);
+  assert.match(page, /if \(!textureDidLoad\) setCardReady\(false\)/);
   assert.match(page, /sessionStorage\.setItem\(DRAW_SESSION_KEY/);
   assert.match(page, /requestIdleCallback/);
-  assert.match(page, /Promise\.race\(\[textureReady, wait\(800\)\]\)/);
+  assert.match(page, /const textureDidLoad = await Promise\.race/);
   assert.match(page, /className={`card-load-cover/);
+  assert.match(page, /<RitualLoader variant="card"/);
+  assert.match(page, /onFlip={flipCard}/);
+  assert.match(page, /onClick={drawCard}/);
+  assert.doesNotMatch(page, /onFlip={drawCard}/);
   assert.match(page, /onReady=/);
   assert.doesNotMatch(page, /CardEdges|surface-response|CSS 固定光源/);
 
   assert.match(gallery, /preloadCardImages/);
   assert.match(gallery, /viewer-card-placeholder/);
   assert.match(gallery, /galleryReady/);
+  assert.match(gallery, /<RitualLoader variant="gallery"/);
   assert.match(gallery, /WINDOWED_GALLERY_THRESHOLD = 60/);
   assert.match(gallery, /new URLSearchParams\(window\.location\.search\)/);
   assert.match(gallery, /window\.history\.replaceState/);
@@ -102,6 +113,9 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(css, /--flip-duration:\s*1500ms/);
   assert.match(css, /--ink:\s*#171c1d/);
   assert.match(css, /\.draw-ritual\s*\{/);
+  assert.match(css, /grid-template-rows:\s*minmax\(0, 1fr\) auto/);
+  assert.match(css, /width:\s*min\(66vw, 18rem\)/);
+  assert.match(css, /\.draw-actions p\s*\{\s*display:\s*none/);
   assert.match(css, /\.gallery-streams\s*\{/);
   assert.doesNotMatch(css, /\.card-face|\.card-edge|\.surface-response/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);

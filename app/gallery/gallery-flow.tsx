@@ -5,6 +5,7 @@ import {
   preloadCardImage,
   preloadCardImages,
 } from "@/app/card-image-cache";
+import { RitualLoader } from "@/app/ritual-loader";
 import { cards } from "@/content/cards";
 import NextImage from "next/image";
 import {
@@ -514,10 +515,8 @@ export function GalleryFlow() {
         aria-live="polite"
         aria-hidden={galleryReady || undefined}
       >
-        <span className="gallery-load-sigil" aria-hidden="true">
-          <i />
-        </span>
-        <small>正在铺开画廊</small>
+        <RitualLoader variant="gallery" />
+        <span className="sr-only">正在铺开画廊</span>
       </div>
 
       <p className="gallery-caption">让卡片流动 · 轻触展开</p>

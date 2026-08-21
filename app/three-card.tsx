@@ -1,6 +1,7 @@
 "use client";
 
 import { CARD_BACK } from "@/content/cards";
+import { createCardBackReliefTexture } from "@/app/card-back-relief";
 import { preloadCardImage } from "@/app/card-image-cache";
 import {
   acquireCardTexture,
@@ -388,7 +389,22 @@ export function ThreeCard({
       clearcoat: 0.12,
       clearcoatRoughness: 0.68,
     });
-    const backMaterial = frontMaterial.clone();
+    const backReliefTexture = createCardBackReliefTexture(renderer);
+    const backMaterial = new MeshPhysicalMaterial({
+      // 卡背以纸张压纹为主，只有中央金缝获得克制的金属反射。整体自发光
+      // 远低于正面，让压凹纹样随固定主光和卡片旋转自然显现。
+      color: "#111718",
+      emissive: "#d7c9ad",
+      emissiveIntensity: 0.012,
+      roughness: 0.86,
+      roughnessMap: backReliefTexture,
+      metalness: 0.62,
+      metalnessMap: backReliefTexture,
+      bumpMap: backReliefTexture,
+      bumpScale: 0.36,
+      clearcoat: 0.18,
+      clearcoatRoughness: 0.74,
+    });
     frontMaterialRef.current = frontMaterial;
     readinessRef.current = {
       back: false,
@@ -564,6 +580,7 @@ export function ThreeCard({
       bodyGeometry.dispose();
       frontMaterial.dispose();
       backMaterial.dispose();
+      backReliefTexture?.dispose();
       capMaterial.dispose();
       goldEdgeMaterial.dispose();
       if (backTextureAcquired) {

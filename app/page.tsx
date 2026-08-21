@@ -5,6 +5,7 @@ import {
   preloadCardImage,
   preloadCardImages,
 } from "@/app/card-image-cache";
+import { RitualLoader } from "@/app/ritual-loader";
 import { CARD_BACK, cards } from "@/content/cards";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
@@ -31,6 +32,7 @@ type StoredDrawState = {
 
 const DRAW_SESSION_KEY = "presence-cards:draw-state:v1";
 const GALLERY_PRELOAD_COUNT = 15;
+const DRAW_PREFETCH_COUNT = 3;
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(false);
@@ -61,6 +63,29 @@ function randomCardIndex(exclude?: number) {
   } while (next === exclude);
 
   return next;
+}
+
+function shuffledCardIndices(exclude?: number) {
+  const shuffled = cards
+    .map((_, index) => index)
+    .filter((index) => index !== exclude);
+
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    let swapIndex = 0;
+    if (globalThis.crypto?.getRandomValues) {
+      const random = new Uint32Array(1);
+      globalThis.crypto.getRandomValues(random);
+      swapIndex = random[0] % (index + 1);
+    } else {
+      swapIndex = Math.floor(Math.random() * (index + 1));
+    }
+    [shuffled[index], shuffled[swapIndex]] = [
+      shuffled[swapIndex],
+      shuffled[index],
+    ];
+  }
+
+  return shuffled;
 }
 
 function readStoredDrawState(): StoredDrawState | null {
@@ -104,12 +129,14 @@ export default function Home() {
   const [cardReady, setCardReady] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [staticFallback, setStaticFallback] = useState(false);
+  const [cardFlipping, setCardFlipping] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const [routeLeaving, setRouteLeaving] = useState(false);
   const reducedMotion = useReducedMotion();
   const sequenceRef = useRef(0);
   const readyWaitRef = useRef<{ src: string; resolve: () => void } | null>(null);
   const galleryPreloadStartedRef = useRef(false);
+  const drawQueueRef = useRef<number[]>([]);
   const card = cardIndex === null ? null : cards[cardIndex];
   const moving =
     phase === "pressing" ||
@@ -140,6 +167,30 @@ export default function Home() {
       setLoadFailed(true);
     });
   }, [card]);
+
+  const preloadDrawQueue = useCallback((queue: readonly number[]) => {
+    const [nextIndex, ...laterIndices] = queue.slice(0, DRAW_PREFETCH_COUNT);
+    if (nextIndex === undefined) return;
+
+    // 当前卡完成后，先确保下一张可立即揭示；再用较低优先级准备后续两张，
+    // 避免未来卡片数量增加时一次性下载整套全尺寸素材。
+    void preloadCardImage(cards[nextIndex].src, "high")
+      .catch(() => undefined)
+      .then(() =>
+        preloadCardImages(
+          laterIndices.map((index) => cards[index].src),
+          "low",
+        ),
+      );
+  }, []);
+
+  useEffect(() => {
+    if (!cardReady || cardIndex === null) return;
+    if (drawQueueRef.current.length === 0) {
+      drawQueueRef.current = shuffledCardIndices(cardIndex);
+    }
+    preloadDrawQueue(drawQueueRef.current);
+  }, [cardIndex, cardReady, preloadDrawQueue]);
 
   const preloadGallery = useCallback(() => {
     if (galleryPreloadStartedRef.current) return;
@@ -203,7 +254,7 @@ export default function Home() {
   }, [preloadGallery]);
 
   useEffect(() => {
-    if (!card || moving) return;
+    if (!card || moving || cardFlipping) return;
     const stored: StoredDrawState = {
       cardId: card.id,
       frontVisible,
@@ -215,7 +266,7 @@ export default function Home() {
     } catch {
       // 隐私模式禁用存储时仍保留当前页面内状态，不阻塞抽卡。
     }
-  }, [card, flipTurns, frontVisible, moving, phase]);
+  }, [card, cardFlipping, flipTurns, frontVisible, moving, phase]);
 
   useEffect(() => {
     return () => {
@@ -243,12 +294,47 @@ export default function Home() {
     readyWaitRef.current = null;
     setLoadFailed(false);
     setCardReady(false);
+    setCardFlipping(false);
     setPhase(frontVisible ? "settled" : "ready");
     setRetryKey((current) => current + 1);
   }, [frontVisible]);
 
+  const flipCard = async () => {
+    if (
+      !card ||
+      moving ||
+      cardFlipping ||
+      !cardReady ||
+      routeLeaving
+    ) {
+      return;
+    }
+
+    const sequence = sequenceRef.current + 1;
+    sequenceRef.current = sequence;
+    const revealFront = !frontVisible;
+    const flipDuration = reducedMotion || staticFallback ? 180 : 1500;
+
+    setCardFlipping(true);
+    setFlipTurns((current) => current + 1);
+    await wait(flipDuration);
+    if (sequenceRef.current !== sequence) return;
+
+    setFrontVisible(revealFront);
+    if (phase === "ready" && revealFront) setPhase("settled");
+    setCardFlipping(false);
+  };
+
   const drawCard = async () => {
-    if (!card || moving || !cardReady || routeLeaving) return;
+    if (
+      !card ||
+      moving ||
+      cardFlipping ||
+      !cardReady ||
+      routeLeaving
+    ) {
+      return;
+    }
     const sequence = sequenceRef.current + 1;
     sequenceRef.current = sequence;
     const flipDuration = reducedMotion || staticFallback ? 180 : 1500;
@@ -263,23 +349,42 @@ export default function Home() {
     }
 
     if (phase === "settled") {
-      const nextIndex = randomCardIndex(cardIndex ?? undefined);
+      if (drawQueueRef.current.length === 0) {
+        drawQueueRef.current = shuffledCardIndices(cardIndex ?? undefined);
+      }
+      const nextIndex = drawQueueRef.current.shift() ?? 0;
+      if (drawQueueRef.current.length === 0) {
+        drawQueueRef.current = shuffledCardIndices(nextIndex);
+      }
       const nextCard = cards[nextIndex];
-      void preloadCardImage(nextCard.src, "high").catch(() => undefined);
+      const nextImageReady = preloadCardImage(nextCard.src, "high")
+        .then(() => true)
+        .catch(() => false);
+      preloadDrawQueue(drawQueueRef.current);
       setPhase("returning");
-      setFlipTurns((current) => current + 1);
-      await wait(flipDuration);
+      if (frontVisible) {
+        setFlipTurns((current) => current + 1);
+        await wait(flipDuration);
+      } else {
+        await wait(reducedMotion || staticFallback ? 20 : 260);
+      }
       if (sequenceRef.current !== sequence) return;
 
       const textureReady = new Promise<void>((resolve) => {
         readyWaitRef.current = { src: nextCard.src, resolve };
       });
       setFrontVisible(false);
-      setCardReady(false);
       setLoadFailed(false);
       setCardIndex(nextIndex);
-      await Promise.race([textureReady, wait(800)]);
+      const textureDidLoad = await Promise.race([
+        Promise.all([nextImageReady, textureReady]).then(
+          ([imageDidLoad]) => imageDidLoad,
+        ),
+        wait(800).then(() => false),
+      ]);
       if (sequenceRef.current !== sequence) return;
+      // 已预取的卡片保持卡背过渡，不重新亮起 loading；只有真实等待超时才显示。
+      if (!textureDidLoad) setCardReady(false);
     }
 
     setPhase("revealing");
@@ -313,7 +418,6 @@ export default function Home() {
           onClick={(event) => navigateFromHome(event, "/gallery")}
         >
           浏览全部
-          <span aria-hidden="true">↗</span>
         </a>
       </header>
 
@@ -322,7 +426,9 @@ export default function Home() {
           抽一张当下卡
         </h1>
 
-        <div className={`ritual-stage is-${phase}`}>
+        <div
+          className={`ritual-stage is-${phase}${cardReady ? "" : " is-loading"}`}
+        >
           <span className="ritual-orbit orbit-one" aria-hidden="true" />
           <span className="ritual-orbit orbit-two" aria-hidden="true" />
           <span className="ritual-orbit orbit-three" aria-hidden="true" />
@@ -335,15 +441,15 @@ export default function Home() {
                   frontAlt={card.alt}
                   frontVisible={frontVisible}
                   flipTurns={flipTurns}
-                  flipping={moving || !cardReady}
+                  flipping={moving || cardFlipping || !cardReady}
                   reducedMotion={reducedMotion}
-                  onFlip={drawCard}
+                  onFlip={flipCard}
                   onReady={handleCardReady}
-                  onLoadError={() => setLoadFailed(true)}
+                  onLoadError={() => {
+                    setLoadFailed(true);
+                    setCardReady(false);
+                  }}
                   onWebGLUnavailable={() => setStaticFallback(true)}
-                  interactionLabel={
-                    phase === "ready" ? "抽一张当下卡" : "再抽一张当下卡"
-                  }
                 />
               </Suspense>
             ) : null}
@@ -359,20 +465,20 @@ export default function Home() {
                 aria-label={CARD_BACK.alt}
                 style={{ backgroundImage: `url(${CARD_BACK.src})` }}
               />
-              <span className="card-load-sigil" aria-hidden="true">
-                <i />
-              </span>
               {loadFailed ? (
                 <button
                   type="button"
                   className="card-load-retry"
                   onClick={retryCard}
-                  disabled={moving}
+                  disabled={moving || cardFlipping}
                 >
                   素材暂未抵达 · 重试
                 </button>
               ) : (
-                <small>正在唤醒此刻</small>
+                <>
+                  <RitualLoader variant="card" />
+                  <span className="sr-only">正在唤醒此刻</span>
+                </>
               )}
             </div>
             {card ? (
@@ -387,13 +493,15 @@ export default function Home() {
           </div>
         </div>
 
-        <div className={`draw-actions is-${phase}`}>
+        <div
+          className={`draw-actions is-${phase}${cardReady ? "" : " is-loading"}`}
+        >
           <button
             type="button"
             className="draw-button"
             aria-label={phase === "ready" ? "抽一张当下卡" : "再抽一张当下卡"}
             onClick={drawCard}
-            disabled={moving || !cardReady || routeLeaving}
+            disabled={moving || cardFlipping || !cardReady || routeLeaving}
           >
             <span>
               {!cardReady
@@ -409,15 +517,17 @@ export default function Home() {
               ? loadFailed
                 ? "卡片素材加载失败，可以重试"
                 : "正在预载这张当下卡"
-              : moving
+              : cardFlipping
+                ? "轻触翻面 · 仍是同一张卡"
+                : moving
                 ? phase === "returning"
                   ? "让卡片回到暗处"
                   : phase === "revealing"
                     ? "让这一刻显现"
                     : "让注意力慢慢聚拢"
                 : phase === "settled"
-                  ? "移动光标或拖动卡片 · 此刻已展开"
-                  : "轻触抽卡 · 拖动卡片可以旋转"}
+                  ? "轻触卡片翻面 · 移动光标或拖动卡片"
+                  : "点击下方按钮抽卡 · 卡片也可以直接翻面"}
           </p>
         </div>
       </section>
