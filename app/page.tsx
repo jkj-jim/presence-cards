@@ -30,9 +30,17 @@ type StoredDrawState = {
   phase: "ready" | "settled";
 };
 
+type DebugEntrySnapshot = Pick<
+  StoredDrawState,
+  "frontVisible" | "flipTurns" | "phase"
+> & {
+  cardIndex: number | null;
+};
+
 const DRAW_SESSION_KEY = "presence-cards:draw-state:v1";
 const GALLERY_PRELOAD_COUNT = 15;
 const DRAW_PREFETCH_COUNT = 3;
+const DEBUG_TRIPLE_CLICK_WINDOW = 720;
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(false);
@@ -132,11 +140,15 @@ export default function Home() {
   const [cardFlipping, setCardFlipping] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const [routeLeaving, setRouteLeaving] = useState(false);
+  const [debugMode, setDebugMode] = useState(false);
   const reducedMotion = useReducedMotion();
   const sequenceRef = useRef(0);
   const readyWaitRef = useRef<{ src: string; resolve: () => void } | null>(null);
   const galleryPreloadStartedRef = useRef(false);
   const drawQueueRef = useRef<number[]>([]);
+  const debugEntrySnapshotRef = useRef<DebugEntrySnapshot | null>(null);
+  const debugClickSequenceRef = useRef({ count: 0, lastAt: 0 });
+  const drawButtonPointerTypeRef = useRef("mouse");
   const card = cardIndex === null ? null : cards[cardIndex];
   const moving =
     phase === "pressing" ||
@@ -395,6 +407,54 @@ export default function Home() {
     setPhase("settled");
   };
 
+  const handleDrawButtonClick = (
+    event: ReactMouseEvent<HTMLButtonElement>,
+  ) => {
+    if (event.detail === 0 || drawButtonPointerTypeRef.current !== "mouse") {
+      debugClickSequenceRef.current.count = 0;
+      if (!debugMode) void drawCard();
+      return;
+    }
+
+    const now = performance.now();
+    const clickSequence = debugClickSequenceRef.current;
+    if (now - clickSequence.lastAt > DEBUG_TRIPLE_CLICK_WINDOW) {
+      clickSequence.count = 0;
+    }
+    clickSequence.lastAt = now;
+    clickSequence.count += 1;
+
+    if (clickSequence.count >= 3) {
+      clickSequence.count = 0;
+      if (!debugMode) {
+        const snapshot = debugEntrySnapshotRef.current;
+        if (!snapshot) return;
+        sequenceRef.current += 1;
+        readyWaitRef.current?.resolve();
+        readyWaitRef.current = null;
+        setCardIndex(snapshot.cardIndex);
+        setFrontVisible(snapshot.frontVisible);
+        setFlipTurns(snapshot.flipTurns);
+        setPhase(snapshot.phase);
+        setCardFlipping(false);
+      }
+      debugEntrySnapshotRef.current = null;
+      setDebugMode((current) => !current);
+      return;
+    }
+
+    if (debugMode || clickSequence.count !== 1) return;
+    if (!moving && !cardFlipping && cardReady && !routeLeaving) {
+      debugEntrySnapshotRef.current = {
+        cardIndex,
+        frontVisible,
+        flipTurns,
+        phase: phase === "settled" ? "settled" : "ready",
+      };
+    }
+    void drawCard();
+  };
+
   return (
     <main className="draw-page">
       <link rel="preload" as="image" href={CARD_BACK.src} />
@@ -443,7 +503,13 @@ export default function Home() {
                   flipTurns={flipTurns}
                   flipping={moving || cardFlipping || !cardReady}
                   reducedMotion={reducedMotion}
+                  debugMode={debugMode}
                   onFlip={flipCard}
+                  interactionLabel={
+                    debugMode
+                      ? "3D 调试卡片：拖动自由旋转，滚轮缩放，轻触翻面"
+                      : undefined
+                  }
                   onReady={handleCardReady}
                   onLoadError={() => {
                     setLoadFailed(true);
@@ -494,17 +560,35 @@ export default function Home() {
         </div>
 
         <div
-          className={`draw-actions is-${phase}${cardReady ? "" : " is-loading"}`}
+          className={`draw-actions is-${phase}${
+            debugMode ? " is-debugging" : ""
+          }${cardReady ? "" : " is-loading"}`}
         >
           <button
             type="button"
             className="draw-button"
-            aria-label={phase === "ready" ? "抽一张当下卡" : "再抽一张当下卡"}
-            onClick={drawCard}
-            disabled={moving || cardFlipping || !cardReady || routeLeaving}
+            aria-label={
+              debugMode
+                ? "三击退出 3D 调试模式"
+                : phase === "ready"
+                  ? "抽一张当下卡"
+                  : "再抽一张当下卡"
+            }
+            aria-disabled={
+              debugMode
+                ? false
+                : moving || cardFlipping || !cardReady || routeLeaving
+            }
+            onClick={handleDrawButtonClick}
+            onPointerDown={(event) => {
+              drawButtonPointerTypeRef.current = event.pointerType;
+            }}
+            disabled={!cardReady || routeLeaving}
           >
             <span>
-              {!cardReady
+              {debugMode
+                ? "调试模式"
+                : !cardReady
                 ? "准备中"
                 : phase === "ready"
                   ? "抽一张"
@@ -513,7 +597,9 @@ export default function Home() {
             <i aria-hidden="true" />
           </button>
           <p aria-live="polite">
-            {!cardReady
+            {debugMode
+              ? "3D 调试 · 滚轮缩放 · 按住拖动自由旋转 · 三击按钮退出"
+              : !cardReady
               ? loadFailed
                 ? "卡片素材加载失败，可以重试"
                 : "正在预载这张当下卡"

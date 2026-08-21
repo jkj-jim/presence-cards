@@ -38,13 +38,18 @@ const POINTER_RELEASE_MAX = 180;
 const POINTER_RELEASE_RATIO = 0.52;
 const CAMERA_DISTANCE = 4.55;
 const CANVAS_HEIGHT_SCALE = 1.18;
+const DEBUG_ROTATION_PER_PIXEL = 0.012;
+const DEBUG_SCALE_MIN = 0.55;
+const DEBUG_SCALE_MAX = 2.4;
 
 type PointerTarget = { x: number; y: number };
-type TouchGesture = {
+type PointerGesture = {
   active: boolean;
   pointerId: number;
   startX: number;
   startY: number;
+  startRotationX: number;
+  startRotationY: number;
 };
 
 const LIGHTING = {
@@ -117,6 +122,7 @@ export function ThreeCard({
   flipTurns,
   flipping,
   reducedMotion,
+  debugMode = false,
   active = true,
   onFlip,
   interactionLabel,
@@ -130,6 +136,7 @@ export function ThreeCard({
   flipTurns: number;
   flipping: boolean;
   reducedMotion: boolean;
+  debugMode?: boolean;
   active?: boolean;
   onFlip: () => void;
   interactionLabel?: string;
@@ -142,16 +149,22 @@ export function ThreeCard({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pointerTargetRef = useRef<PointerTarget>({ x: 0, y: 0 });
   const pointerInfluenceRef = useRef(0);
-  const touchGestureRef = useRef<TouchGesture>({
+  const touchGestureRef = useRef<PointerGesture>({
     active: false,
     pointerId: -1,
     startX: 0,
     startY: 0,
+    startRotationX: 0,
+    startRotationY: 0,
   });
   const suppressClickRef = useRef(false);
   const lastPointerWasTouchRef = useRef(false);
   const flippingRef = useRef(flipping);
   const activeRef = useRef(active);
+  const debugModeRef = useRef(debugMode);
+  const debugRotationRef = useRef({ x: 0, y: 0 });
+  const renderedTiltRef = useRef({ x: 0, y: 0 });
+  const debugScaleTargetRef = useRef(1);
   const motionRef = useRef({ flip: flipTurns * Math.PI, lift: 0 });
   const frontMaterialRef = useRef<MeshPhysicalMaterial | null>(null);
   const rendererRef = useRef<WebGLRenderer | null>(null);
@@ -195,6 +208,18 @@ export function ThreeCard({
   useEffect(() => {
     flippingRef.current = flipping;
   }, [flipping]);
+
+  useEffect(() => {
+    debugModeRef.current = debugMode;
+    if (debugMode) {
+      debugRotationRef.current = { ...renderedTiltRef.current };
+    } else {
+      debugRotationRef.current = { x: 0, y: 0 };
+      debugScaleTargetRef.current = 1;
+      touchGestureRef.current.active = false;
+    }
+    resumeRenderRef.current();
+  }, [debugMode]);
 
   useEffect(() => {
     activeRef.current = active;
@@ -265,7 +290,7 @@ export function ThreeCard({
       button.style.setProperty("--three-shadow-y", "13px");
     };
 
-    if (reducedMotion) {
+    if (reducedMotion || debugMode) {
       resetPointer();
       return;
     }
@@ -321,7 +346,7 @@ export function ThreeCard({
       window.removeEventListener("pointerout", handlePointerOut);
       window.removeEventListener("blur", resetPointer);
     };
-  }, [reducedMotion]);
+  }, [debugMode, reducedMotion]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -391,8 +416,8 @@ export function ThreeCard({
     });
     const backReliefTexture = createCardBackReliefTexture(renderer);
     const backMaterial = new MeshPhysicalMaterial({
-      // 卡背以纸张压纹为主，只有中央金缝获得克制的金属反射。整体自发光
-      // 远低于正面，让压凹纹样随固定主光和卡片旋转自然显现。
+      // 恢复程序化中央光缝的材质响应；圆环只存在于原始卡背图片中，
+      // 不参与高度、粗糙度或金属遮罩。
       color: "#111718",
       emissive: "#d7c9ad",
       emissiveIntensity: 0.012,
@@ -478,6 +503,8 @@ export function ThreeCard({
     let previousTime = performance.now();
     let tiltX = 0;
     let tiltY = 0;
+    let cardScale = 1;
+    let previousDebugMode = debugModeRef.current;
     let pageVisible = document.visibilityState !== "hidden";
     let inViewport = true;
 
@@ -504,8 +531,15 @@ export function ThreeCard({
       previousTime = time;
       const pointer = pointerTargetRef.current;
       const interactionWeight = pointerInfluenceRef.current;
+      const debugging = debugModeRef.current;
+      if (previousDebugMode && !debugging) {
+        // 将累计的多圈旋转归一到最近等价角度，再平滑回到正常跟手范围。
+        tiltX = MathUtils.euclideanModulo(tiltX + Math.PI, Math.PI * 2) - Math.PI;
+        tiltY = MathUtils.euclideanModulo(tiltY + Math.PI, Math.PI * 2) - Math.PI;
+      }
+      previousDebugMode = debugging;
       const idleWeight =
-        reducedMotion || flippingRef.current
+        reducedMotion || flippingRef.current || debugging
           ? 0
           : MathUtils.clamp(1 - interactionWeight, 0, 1);
       const seconds = time / 1000;
@@ -519,17 +553,29 @@ export function ThreeCard({
         (Math.sin(seconds * 0.52) * 0.013 +
           Math.sin(seconds * 0.23 + 0.6) * 0.006) *
         idleWeight;
-      const targetX = reducedMotion
-        ? 0
-        : MathUtils.degToRad(pointer.y * -12 + idleTiltX * idleWeight);
-      const targetY = reducedMotion
-        ? 0
-        : MathUtils.degToRad(pointer.x * 18 + idleTiltY * idleWeight);
+      const targetX = debugging
+        ? debugRotationRef.current.x
+        : reducedMotion
+          ? 0
+          : MathUtils.degToRad(pointer.y * -12 + idleTiltX * idleWeight);
+      const targetY = debugging
+        ? debugRotationRef.current.y
+        : reducedMotion
+          ? 0
+          : MathUtils.degToRad(pointer.x * 18 + idleTiltY * idleWeight);
 
       tiltX = MathUtils.damp(tiltX, targetX, 8, delta);
       tiltY = MathUtils.damp(tiltY, targetY, 8, delta);
+      cardScale = MathUtils.damp(
+        cardScale,
+        debugging ? debugScaleTargetRef.current : 1,
+        9,
+        delta,
+      );
+      renderedTiltRef.current = { x: tiltX, y: tiltY };
       card.rotation.x = tiltX;
       card.rotation.y = motionRef.current.flip + tiltY;
+      card.scale.setScalar(cardScale);
       card.position.y = motionRef.current.lift * 0.18 + idleLift;
       card.position.z = motionRef.current.lift + idleLift * 0.36;
 
@@ -640,6 +686,8 @@ export function ThreeCard({
       ref={buttonRef}
       type="button"
       className={`three-card-button${flipping ? " is-flipping" : ""}${
+        debugMode ? " is-debugging" : ""
+      }${
         webglUnavailable ? " is-static-fallback" : ""
       }`}
       aria-label={
@@ -662,8 +710,8 @@ export function ThreeCard({
       onPointerDown={(event) => {
         lastPointerWasTouchRef.current = event.pointerType !== "mouse";
         if (
-          event.pointerType === "mouse" ||
-          reducedMotion ||
+          (!debugMode && event.pointerType === "mouse") ||
+          (!debugMode && reducedMotion) ||
           flipping
         ) {
           return;
@@ -689,19 +737,21 @@ export function ThreeCard({
           pointerId: event.pointerId,
           startX: event.clientX,
           startY: event.clientY,
+          startRotationX: debugRotationRef.current.x,
+          startRotationY: debugRotationRef.current.y,
         };
         suppressClickRef.current = false;
-        pointerInfluenceRef.current = 1;
-        pointerTargetRef.current = { x, y };
+        pointerInfluenceRef.current = debugMode ? 0 : 1;
+        if (!debugMode) pointerTargetRef.current = { x, y };
         event.currentTarget.style.setProperty("--three-shadow-x", `${x * -13}px`);
         event.currentTarget.style.setProperty("--three-shadow-y", `${13 + y * 7}px`);
       }}
       onPointerMove={(event) => {
         const gesture = touchGestureRef.current;
         if (
-          event.pointerType === "mouse" ||
           !gesture.active ||
-          gesture.pointerId !== event.pointerId
+          gesture.pointerId !== event.pointerId ||
+          (!debugMode && event.pointerType === "mouse")
         ) {
           return;
         }
@@ -725,20 +775,37 @@ export function ThreeCard({
         );
 
         if (moved > 7) suppressClickRef.current = true;
+        if (debugMode) {
+          debugRotationRef.current = {
+            x:
+              gesture.startRotationX -
+              (event.clientY - gesture.startY) * DEBUG_ROTATION_PER_PIXEL,
+            y:
+              gesture.startRotationY +
+              (event.clientX - gesture.startX) * DEBUG_ROTATION_PER_PIXEL,
+          };
+          pointerInfluenceRef.current = 0;
+          event.currentTarget.style.setProperty("--three-shadow-x", `${x * -13}px`);
+          event.currentTarget.style.setProperty("--three-shadow-y", `${13 + y * 7}px`);
+          return;
+        }
         pointerInfluenceRef.current = 1;
         pointerTargetRef.current = { x, y };
         event.currentTarget.style.setProperty("--three-shadow-x", `${x * -13}px`);
         event.currentTarget.style.setProperty("--three-shadow-y", `${13 + y * 7}px`);
       }}
       onPointerUp={(event) => {
-        if (
-          event.pointerType !== "mouse" &&
-          touchGestureRef.current.pointerId === event.pointerId
-        ) {
-          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-            event.currentTarget.releasePointerCapture(event.pointerId);
-          }
-          touchGestureRef.current.active = false;
+        if (touchGestureRef.current.pointerId !== event.pointerId) return;
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+        touchGestureRef.current.active = false;
+        if (debugMode) {
+          pointerInfluenceRef.current = 0;
+          if (event.pointerType !== "mouse") event.currentTarget.blur();
+          return;
+        }
+        if (event.pointerType !== "mouse") {
           pointerTargetRef.current = { x: 0, y: 0 };
           pointerInfluenceRef.current = 0;
           event.currentTarget.blur();
@@ -754,6 +821,17 @@ export function ThreeCard({
         pointerInfluenceRef.current = 0;
         event.currentTarget.style.setProperty("--three-shadow-x", "0px");
         event.currentTarget.style.setProperty("--three-shadow-y", "13px");
+      }}
+      onWheel={(event) => {
+        if (!debugMode || flipping || webglUnavailable) return;
+        event.preventDefault();
+        const zoomFactor = Math.exp(-event.deltaY * 0.0014);
+        debugScaleTargetRef.current = MathUtils.clamp(
+          debugScaleTargetRef.current * zoomFactor,
+          DEBUG_SCALE_MIN,
+          DEBUG_SCALE_MAX,
+        );
+        resumeRenderRef.current();
       }}
     >
       <span className="three-card-shadow" aria-hidden="true" />

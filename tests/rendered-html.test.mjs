@@ -60,6 +60,7 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
     page,
     gallery,
     threeCard,
+    cardBackRelief,
     imageCache,
     textureCache,
     cards,
@@ -69,6 +70,7 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/gallery/gallery-flow.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/three-card.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/card-back-relief.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/card-image-cache.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/card-texture-cache.ts", import.meta.url), "utf8"),
     readFile(new URL("../content/cards.ts", import.meta.url), "utf8"),
@@ -94,7 +96,10 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(page, /className={`card-load-cover/);
   assert.match(page, /<RitualLoader variant="card"/);
   assert.match(page, /onFlip={flipCard}/);
-  assert.match(page, /onClick={drawCard}/);
+  assert.match(page, /onClick={handleDrawButtonClick}/);
+  assert.match(page, /const DEBUG_TRIPLE_CLICK_WINDOW = 720/);
+  assert.match(page, /debugClickSequenceRef/);
+  assert.match(page, /debugMode={debugMode}/);
   assert.doesNotMatch(page, /onFlip={drawCard}/);
   assert.match(page, /onReady=/);
   assert.doesNotMatch(page, /CardEdges|surface-response|CSS 固定光源/);
@@ -117,6 +122,7 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(css, /width:\s*min\(66vw, 18rem\)/);
   assert.match(css, /\.draw-actions p\s*\{\s*display:\s*none/);
   assert.match(css, /\.gallery-streams\s*\{/);
+  assert.match(css, /\.three-card-button\.is-debugging/);
   assert.doesNotMatch(css, /\.card-face|\.card-edge|\.surface-response/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
 
@@ -143,6 +149,9 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(threeCard, /onPointerDown=/);
   assert.match(threeCard, /onPointerCancel=/);
   assert.match(threeCard, /moved > 7/);
+  assert.match(threeCard, /const DEBUG_ROTATION_PER_PIXEL = 0\.012/);
+  assert.match(threeCard, /debugScaleTargetRef/);
+  assert.match(threeCard, /onWheel=/);
   assert.match(threeCard, /const idleTiltX =/);
   assert.match(threeCard, /const idleTiltY =/);
   assert.match(threeCard, /const idleLift =/);
@@ -154,6 +163,12 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.doesNotMatch(threeCard, /LineLoop|PointLight/);
   assert.match(threeCard, /flipTurns \* Math\.PI/);
   assert.doesNotMatch(threeCard, /@react-three\/fiber|<Canvas|useFrame|useLoader/);
+
+  assert.match(cardBackRelief, /new CanvasTexture/);
+  assert.match(cardBackRelief, /const seam =/);
+  assert.match(cardBackRelief, /const diamond =/);
+  assert.match(cardBackRelief, /printed rings deliberately stay flat/);
+  assert.doesNotMatch(cardBackRelief, /radius:|RINGS|recessedRings/);
 
   assert.match(imageCache, /const MAX_DECODED_IMAGES = 48/);
   assert.match(imageCache, /const MAX_DECODED_PIXELS = 12_000_000/);

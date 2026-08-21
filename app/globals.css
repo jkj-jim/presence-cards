@@ -564,6 +564,14 @@ a {
   cursor: default;
 }
 
+.three-card-button.is-debugging:not(.is-flipping) {
+  cursor: grab;
+}
+
+.three-card-button.is-debugging:not(.is-flipping):active {
+  cursor: grabbing;
+}
+
 .three-card-shadow {
   position: absolute;
   z-index: -1;
