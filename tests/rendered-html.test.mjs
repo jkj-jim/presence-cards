@@ -103,6 +103,7 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(page, /debugMode={debugMode}/);
   assert.doesNotMatch(page, /onFlip={drawCard}/);
   assert.match(page, /onReady=/);
+  assert.match(page, /点击按钮抽卡 · 点击卡片翻面/);
   assert.doesNotMatch(page, /CardEdges|surface-response|CSS 固定光源/);
 
   assert.match(gallery, /preloadCardImages/);
@@ -125,7 +126,8 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(css, /\.draw-ritual\s*\{/);
   assert.match(css, /grid-template-rows:\s*minmax\(0, 1fr\) auto/);
   assert.match(css, /width:\s*min\(66vw, 18rem\)/);
-  assert.match(css, /\.draw-actions p\s*\{\s*display:\s*none/);
+  assert.match(css, /\.draw-actions p\s*\{\s*display:\s*block/);
+  assert.match(css, /\.viewer-card-stage::before/);
   assert.match(css, /\.gallery-streams\s*\{/);
   assert.match(css, /\.three-card-button\.is-debugging/);
   assert.doesNotMatch(css, /\.card-face|\.card-edge|\.surface-response/);

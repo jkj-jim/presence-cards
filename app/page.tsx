@@ -583,17 +583,7 @@ export default function Home() {
               ? loadFailed
                 ? "卡片素材加载失败，可以重试"
                 : "正在预载这张当下卡"
-              : cardFlipping
-                ? "轻触翻面 · 仍是同一张卡"
-                : moving
-                ? phase === "returning"
-                  ? "让卡片回到暗处"
-                  : phase === "revealing"
-                    ? "让这一刻显现"
-                    : "让注意力慢慢聚拢"
-                : phase === "settled"
-                  ? "轻触卡片翻面 · 移动光标或拖动卡片"
-                  : "点击下方按钮抽卡 · 卡片也可以直接翻面"}
+              : "点击按钮抽卡 · 点击卡片翻面"}
           </p>
         </div>
       </section>
