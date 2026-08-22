@@ -91,7 +91,8 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(page, /preloadDrawQueue\(drawQueueRef\.current\)/);
   assert.match(page, /if \(!textureDidLoad\) setCardReady\(false\)/);
   assert.match(page, /sessionStorage\.setItem\(DRAW_SESSION_KEY/);
-  assert.match(page, /requestIdleCallback/);
+  assert.doesNotMatch(page, /requestIdleCallback/);
+  assert.match(page, /await preloadCardImages/);
   assert.match(page, /const textureDidLoad = await Promise\.race/);
   assert.match(page, /className={`card-load-cover/);
   assert.match(page, /<RitualLoader variant="card"/);
@@ -107,6 +108,10 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(gallery, /preloadCardImages/);
   assert.match(gallery, /viewer-card-placeholder/);
   assert.match(gallery, /galleryReady/);
+  assert.match(gallery, /preloadCardImagesWithRetry/);
+  assert.match(gallery, /galleryLoadFailed/);
+  assert.match(gallery, /gallery-load-retry/);
+  assert.match(gallery, /gallery-tile-fallback/);
   assert.match(gallery, /<RitualLoader variant="gallery"/);
   assert.match(gallery, /WINDOWED_GALLERY_THRESHOLD = 60/);
   assert.match(gallery, /new URLSearchParams\(window\.location\.search\)/);
@@ -175,6 +180,7 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(imageCache, /const decodedImageCache = new Map/);
   assert.match(imageCache, /image\.decode/);
   assert.match(imageCache, /Promise\.allSettled/);
+  assert.match(imageCache, /preloadCardImagesWithRetry/);
   assert.match(textureCache, /const MAX_UNUSED_TEXTURES = 4/);
   assert.match(textureCache, /const textureCache = new Map/);
   assert.match(textureCache, /texture\.generateMipmaps = false/);

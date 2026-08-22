@@ -129,3 +129,34 @@ export function preloadCardImages(
     [...new Set(sources)].map((src) => preloadCardImage(src, priority)),
   );
 }
+
+export async function preloadCardImagesWithRetry(
+  sources: readonly string[],
+  priority: ImagePriority = "auto",
+  maxAttempts = 2,
+) {
+  let remaining = [...new Set(sources)];
+  const attempts = Math.max(1, Math.floor(maxAttempts));
+
+  for (
+    let attempt = 0;
+    attempt < attempts && remaining.length > 0;
+    attempt += 1
+  ) {
+    const currentSources = remaining;
+    const results = await Promise.allSettled(
+      currentSources.map((src) => preloadCardImage(src, priority)),
+    );
+    remaining = currentSources.filter(
+      (_, index) => results[index].status === "rejected",
+    );
+
+    if (remaining.length > 0 && attempt + 1 < attempts) {
+      await new Promise<void>((resolve) => {
+        window.setTimeout(resolve, 260 * (attempt + 1));
+      });
+    }
+  }
+
+  return remaining;
+}

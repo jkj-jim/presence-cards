@@ -180,30 +180,6 @@ export default function Home() {
     });
   }, [card]);
 
-  const preloadDrawQueue = useCallback((queue: readonly number[]) => {
-    const [nextIndex, ...laterIndices] = queue.slice(0, DRAW_PREFETCH_COUNT);
-    if (nextIndex === undefined) return;
-
-    // 当前卡完成后，先确保下一张可立即揭示；再用较低优先级准备后续两张，
-    // 避免未来卡片数量增加时一次性下载整套全尺寸素材。
-    void preloadCardImage(cards[nextIndex].src, "high")
-      .catch(() => undefined)
-      .then(() =>
-        preloadCardImages(
-          laterIndices.map((index) => cards[index].src),
-          "low",
-        ),
-      );
-  }, []);
-
-  useEffect(() => {
-    if (!cardReady || cardIndex === null) return;
-    if (drawQueueRef.current.length === 0) {
-      drawQueueRef.current = shuffledCardIndices(cardIndex);
-    }
-    preloadDrawQueue(drawQueueRef.current);
-  }, [cardIndex, cardReady, preloadDrawQueue]);
-
   const preloadGallery = useCallback(() => {
     if (galleryPreloadStartedRef.current) return;
     galleryPreloadStartedRef.current = true;
@@ -214,6 +190,33 @@ export default function Home() {
       "low",
     );
   }, []);
+
+  const preloadDrawQueue = useCallback(
+    async (queue: readonly number[]) => {
+      const [nextIndex, ...laterIndices] = queue.slice(0, DRAW_PREFETCH_COUNT);
+      if (nextIndex !== undefined) {
+        // 首张卡完成后，先确保下一张可立即揭示；再用较低优先级准备后续两张。
+        // 只有这批抽卡素材全部结束后，才让画廊缩略图进入后台队列。
+        await preloadCardImage(cards[nextIndex].src, "high").catch(
+          () => undefined,
+        );
+        await preloadCardImages(
+          laterIndices.map((index) => cards[index].src),
+          "low",
+        );
+      }
+      preloadGallery();
+    },
+    [preloadGallery],
+  );
+
+  useEffect(() => {
+    if (!cardReady || cardIndex === null) return;
+    if (drawQueueRef.current.length === 0) {
+      drawQueueRef.current = shuffledCardIndices(cardIndex);
+    }
+    void preloadDrawQueue(drawQueueRef.current);
+  }, [cardIndex, cardReady, preloadDrawQueue]);
 
   const navigateFromHome = useCallback(
     (event: ReactMouseEvent<HTMLAnchorElement>, href: string) => {
@@ -238,32 +241,11 @@ export default function Home() {
       }
 
       event.preventDefault();
-      if (href === "/gallery") preloadGallery();
       setRouteLeaving(true);
       window.setTimeout(() => window.location.assign(target.href), 72);
     },
-    [preloadGallery],
+    [],
   );
-
-  useEffect(() => {
-    const idleWindow = window as typeof window & {
-      requestIdleCallback?: (
-        callback: () => void,
-        options?: { timeout: number },
-      ) => number;
-      cancelIdleCallback?: (handle: number) => void;
-    };
-
-    if (idleWindow.requestIdleCallback) {
-      const handle = idleWindow.requestIdleCallback(preloadGallery, {
-        timeout: 2400,
-      });
-      return () => idleWindow.cancelIdleCallback?.(handle);
-    }
-
-    const timer = window.setTimeout(preloadGallery, 1400);
-    return () => window.clearTimeout(timer);
-  }, [preloadGallery]);
 
   useEffect(() => {
     if (!card || moving || cardFlipping) return;
@@ -372,7 +354,7 @@ export default function Home() {
       const nextImageReady = preloadCardImage(nextCard.src, "high")
         .then(() => true)
         .catch(() => false);
-      preloadDrawQueue(drawQueueRef.current);
+      void preloadDrawQueue(drawQueueRef.current);
       setPhase("returning");
       if (frontVisible) {
         setFlipTurns((current) => current + 1);
@@ -473,8 +455,6 @@ export default function Home() {
         <a
           className="nav-link"
           href="/gallery"
-          onPointerEnter={preloadGallery}
-          onFocus={preloadGallery}
           onClick={(event) => navigateFromHome(event, "/gallery")}
         >
           浏览全部

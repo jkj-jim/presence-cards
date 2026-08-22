@@ -9,7 +9,7 @@
 
 ## 线上产物
 
-- `public/cards/front/full/*.webp`：3D 大图和全屏查看，WebP quality 92，宽 941。
+- `public/cards/front/full/*.webp`：3D 大图和全屏查看，WebP quality 90，宽 941。
 - `public/cards/front/thumb/*.webp`：画廊缩略图，WebP quality 82，宽 480。
 - `public/cards/back/aperture-v1.webp`：抽卡初始态与卡片背面，WebP quality 88，`941 × 1672`。
 

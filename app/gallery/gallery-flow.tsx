@@ -4,6 +4,7 @@ import { Atmosphere } from "@/app/atmosphere";
 import {
   preloadCardImage,
   preloadCardImages,
+  preloadCardImagesWithRetry,
 } from "@/app/card-image-cache";
 import { RitualLoader } from "@/app/ritual-loader";
 import { cards } from "@/content/cards";
@@ -26,6 +27,7 @@ const ThreeCard = lazy(async () => {
 
 const MINIMUM_COLUMN_LENGTH = 4;
 const WINDOWED_GALLERY_THRESHOLD = 60;
+const GALLERY_IMAGE_LOAD_ATTEMPTS = 2;
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(false);
@@ -86,11 +88,13 @@ function GalleryTile({
   onOpen: (index: number, trigger: HTMLButtonElement) => void;
 }) {
   const card = cards[cardIndex];
+  const [imageAttempt, setImageAttempt] = useState(0);
+  const [imageFailed, setImageFailed] = useState(false);
 
   return (
     <button
       type="button"
-      className="gallery-tile"
+      className={`gallery-tile${imageFailed ? " is-load-failed" : ""}`}
       aria-label={`打开当下卡：${card.alt}`}
       aria-hidden={duplicate || undefined}
       tabIndex={duplicate ? -1 : 0}
@@ -113,6 +117,7 @@ function GalleryTile({
       }}
     >
       <NextImage
+        key={imageAttempt}
         src={card.thumbnailSrc}
         alt=""
         width={480}
@@ -121,7 +126,20 @@ function GalleryTile({
         loading={priority ? "eager" : "lazy"}
         fetchPriority={priority ? "high" : "auto"}
         decoding="async"
+        onLoad={() => setImageFailed(false)}
+        onError={() => {
+          if (imageAttempt + 1 < GALLERY_IMAGE_LOAD_ATTEMPTS) {
+            setImageAttempt((current) => current + 1);
+          } else {
+            setImageFailed(true);
+          }
+        }}
       />
+      {imageFailed ? (
+        <span className="gallery-tile-fallback" aria-hidden="true">
+          素材暂未抵达
+        </span>
+      ) : null}
       <span className="gallery-tile-light" aria-hidden="true" />
     </button>
   );
@@ -252,7 +270,7 @@ function WindowedGalleryColumn({
             duplicate={false}
             priority={slot < 3}
             onOpen={onOpen}
-            key={slot}
+            key={`${slot}-${cardIndex}`}
           />
         ))}
       </div>
@@ -265,6 +283,8 @@ export function GalleryFlow() {
   const columns = useMemo(() => createColumns(columnCount), [columnCount]);
   const reducedMotion = useReducedMotion();
   const [galleryReady, setGalleryReady] = useState(false);
+  const [galleryLoadFailed, setGalleryLoadFailed] = useState(false);
+  const [galleryRetryKey, setGalleryRetryKey] = useState(0);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerReady, setViewerReady] = useState(false);
@@ -288,17 +308,25 @@ export function GalleryFlow() {
         ),
       ),
     ];
-    void preloadCardImages(
+    void preloadCardImagesWithRetry(
       firstScreenSources,
       "high",
-    ).then(() => {
-      if (active) setGalleryReady(true);
+      GALLERY_IMAGE_LOAD_ATTEMPTS,
+    ).then((failedSources) => {
+      if (!active) return;
+      if (failedSources.length === 0) {
+        setGalleryLoadFailed(false);
+        setGalleryReady(true);
+      } else {
+        setGalleryReady(false);
+        setGalleryLoadFailed(true);
+      }
     });
 
     return () => {
       active = false;
     };
-  }, [columns]);
+  }, [columns, galleryRetryKey]);
 
   const updateCardUrl = useCallback((index: number | null) => {
     const url = new URL(window.location.href);
@@ -435,6 +463,12 @@ export function GalleryFlow() {
     setViewerRetryKey((current) => current + 1);
   };
 
+  const retryGallery = () => {
+    setGalleryReady(false);
+    setGalleryLoadFailed(false);
+    setGalleryRetryKey((current) => current + 1);
+  };
+
   return (
     <main className="gallery-page">
       {cards.slice(0, 15).map((card) => (
@@ -465,6 +499,7 @@ export function GalleryFlow() {
       </header>
 
       <section
+        key={galleryRetryKey}
         className={`gallery-streams${galleryReady ? " is-ready" : ""}`}
         aria-label="全部当下卡"
         aria-busy={!galleryReady}
@@ -510,13 +545,27 @@ export function GalleryFlow() {
       </section>
 
       <div
-        className={`gallery-load-cover${galleryReady ? " is-ready" : ""}`}
+        className={`gallery-load-cover${galleryReady ? " is-ready" : ""}${
+          galleryLoadFailed ? " has-error" : ""
+        }`}
         role="status"
         aria-live="polite"
         aria-hidden={galleryReady || undefined}
       >
-        <RitualLoader variant="gallery" />
-        <span className="sr-only">正在铺开画廊</span>
+        {galleryLoadFailed ? (
+          <button
+            type="button"
+            className="gallery-load-retry"
+            onClick={retryGallery}
+          >
+            素材未完全抵达 · 重试
+          </button>
+        ) : (
+          <>
+            <RitualLoader variant="gallery" />
+            <span className="sr-only">正在铺开画廊</span>
+          </>
+        )}
       </div>
 
       <p className="gallery-caption">让卡片流动 · 轻触展开</p>
