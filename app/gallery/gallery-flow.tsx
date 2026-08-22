@@ -18,7 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
 
 const ThreeCard = lazy(async () => {
   const loaded = await import("../three-card");
@@ -28,6 +28,7 @@ const ThreeCard = lazy(async () => {
 const MINIMUM_COLUMN_LENGTH = 4;
 const WINDOWED_GALLERY_THRESHOLD = 60;
 const GALLERY_IMAGE_LOAD_ATTEMPTS = 2;
+const GALLERY_INITIAL_PRELOAD_COUNT = 15;
 
 function useReducedMotion() {
   const [reduced, setReduced] = useState(false);
@@ -89,12 +90,17 @@ function GalleryTile({
 }) {
   const card = cards[cardIndex];
   const [imageAttempt, setImageAttempt] = useState(0);
+  const [imageLoaded, setImageLoaded] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
+  const shouldLoadEagerly =
+    priority || cardIndex < GALLERY_INITIAL_PRELOAD_COUNT;
 
   return (
     <button
       type="button"
-      className={`gallery-tile${imageFailed ? " is-load-failed" : ""}`}
+      className={`gallery-tile${imageLoaded ? " is-image-loaded" : ""}${
+        imageFailed ? " is-load-failed" : ""
+      }`}
       aria-label={`打开当下卡：${card.alt}`}
       aria-hidden={duplicate || undefined}
       tabIndex={duplicate ? -1 : 0}
@@ -123,11 +129,15 @@ function GalleryTile({
         width={480}
         height={853}
         unoptimized
-        loading={priority ? "eager" : "lazy"}
+        loading={shouldLoadEagerly ? "eager" : "lazy"}
         fetchPriority={priority ? "high" : "auto"}
         decoding="async"
-        onLoad={() => setImageFailed(false)}
+        onLoad={() => {
+          setImageLoaded(true);
+          setImageFailed(false);
+        }}
         onError={() => {
+          setImageLoaded(false);
           if (imageAttempt + 1 < GALLERY_IMAGE_LOAD_ATTEMPTS) {
             setImageAttempt((current) => current + 1);
           } else {
@@ -135,9 +145,14 @@ function GalleryTile({
           }
         }}
       />
-      {imageFailed ? (
-        <span className="gallery-tile-fallback" aria-hidden="true">
-          素材暂未抵达
+      {!imageLoaded ? (
+        <span
+          className={`gallery-tile-placeholder${
+            imageFailed ? " is-failed" : ""
+          }`}
+          aria-hidden="true"
+        >
+          {imageFailed ? "素材暂未抵达" : null}
         </span>
       ) : null}
       <span className="gallery-tile-light" aria-hidden="true" />
@@ -278,13 +293,18 @@ function WindowedGalleryColumn({
   );
 }
 
-export function GalleryFlow() {
+export function GalleryFlow({
+  onNavigateHome,
+}: {
+  onNavigateHome: () => void;
+}) {
   const columnCount = useColumnCount();
   const columns = useMemo(() => createColumns(columnCount), [columnCount]);
   const reducedMotion = useReducedMotion();
   const [galleryReady, setGalleryReady] = useState(false);
   const [galleryLoadFailed, setGalleryLoadFailed] = useState(false);
   const [galleryRetryKey, setGalleryRetryKey] = useState(0);
+  const [routeLeaving, setRouteLeaving] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
   const [viewerReady, setViewerReady] = useState(false);
@@ -469,9 +489,29 @@ export function GalleryFlow() {
     setGalleryRetryKey((current) => current + 1);
   };
 
+  const navigateToHome = useCallback(
+    (event: ReactMouseEvent<HTMLAnchorElement>) => {
+      if (
+        event.defaultPrevented ||
+        event.button !== 0 ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.altKey
+      ) {
+        return;
+      }
+
+      event.preventDefault();
+      setRouteLeaving(true);
+      onNavigateHome();
+    },
+    [onNavigateHome],
+  );
+
   return (
     <main className="gallery-page">
-      {cards.slice(0, 15).map((card) => (
+      {cards.slice(0, GALLERY_INITIAL_PRELOAD_COUNT).map((card) => (
         <link
           rel="preload"
           as="image"
@@ -485,7 +525,7 @@ export function GalleryFlow() {
         className="site-nav gallery-nav"
         inert={viewerOpen ? true : undefined}
       >
-        <a className="brand-mark" href="/">
+        <a className="brand-mark" href="/" onClick={navigateToHome}>
           <span>当下卡</span>
           <small>PRESENCE CARDS</small>
         </a>
@@ -493,7 +533,7 @@ export function GalleryFlow() {
           <span>流动画廊</span>
           <small>{String(cards.length).padStart(2, "0")} 张当下卡</small>
         </div>
-        <a className="nav-link" href="/">
+        <a className="nav-link" href="/" onClick={navigateToHome}>
           返回抽卡
         </a>
       </header>
@@ -545,12 +585,12 @@ export function GalleryFlow() {
       </section>
 
       <div
-        className={`gallery-load-cover${galleryReady ? " is-ready" : ""}${
-          galleryLoadFailed ? " has-error" : ""
-        }`}
+        className={`gallery-load-cover${
+          galleryReady && !routeLeaving ? " is-ready" : ""
+        }${galleryLoadFailed ? " has-error" : ""}`}
         role="status"
         aria-live="polite"
-        aria-hidden={galleryReady || undefined}
+        aria-hidden={(galleryReady && !routeLeaving) || undefined}
       >
         {galleryLoadFailed ? (
           <button

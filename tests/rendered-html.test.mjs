@@ -58,6 +58,10 @@ test("server-renders a full-screen flowing gallery", async () => {
 test("keeps the lean Three.js material, shared cache, and motion constraints explicit", async () => {
   const [
     page,
+    drawHome,
+    homeEntry,
+    galleryEntry,
+    siteNavigation,
     gallery,
     threeCard,
     cardBackRelief,
@@ -68,6 +72,10 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
     packageJson,
   ] = await Promise.all([
     readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/draw-home.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/home-entry.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/gallery/gallery-entry.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/site-navigation.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/gallery/gallery-flow.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/three-card.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/card-back-relief.ts", import.meta.url), "utf8"),
@@ -78,33 +86,43 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
 
-  assert.match(page, /lazy\(async \(\) =>/);
-  assert.match(page, /await import\("\.\/three-card"\)/);
-  assert.match(page, /import \{ CARD_BACK, cards \} from "@\/content\/cards"/);
-  assert.match(page, /<ThreeCard/);
-  assert.match(page, /const flipDuration = reducedMotion \|\| staticFallback \? 180 : 1500/);
-  assert.match(page, /preloadCardImages/);
-  assert.match(page, /randomCardIndex\(\)/);
-  assert.match(page, /const DRAW_PREFETCH_COUNT = 3/);
-  assert.match(page, /drawQueueRef/);
-  assert.match(page, /shuffledCardIndices/);
-  assert.match(page, /preloadDrawQueue\(drawQueueRef\.current\)/);
-  assert.match(page, /if \(!textureDidLoad\) setCardReady\(false\)/);
-  assert.match(page, /sessionStorage\.setItem\(DRAW_SESSION_KEY/);
-  assert.doesNotMatch(page, /requestIdleCallback/);
-  assert.match(page, /await preloadCardImages/);
-  assert.match(page, /const textureDidLoad = await Promise\.race/);
-  assert.match(page, /className={`card-load-cover/);
-  assert.match(page, /<RitualLoader variant="card"/);
-  assert.match(page, /onFlip={flipCard}/);
-  assert.match(page, /onClick={handleDrawButtonClick}/);
-  assert.match(page, /const DEBUG_TRIPLE_CLICK_WINDOW = 720/);
-  assert.match(page, /debugClickSequenceRef/);
-  assert.match(page, /debugMode={debugMode}/);
-  assert.doesNotMatch(page, /onFlip={drawCard}/);
-  assert.match(page, /onReady=/);
-  assert.match(page, /点击按钮抽卡 · 点击卡片翻面/);
-  assert.doesNotMatch(page, /CardEdges|surface-response|CSS 固定光源/);
+  assert.match(page, /<HomeEntry/);
+  assert.match(drawHome, /lazy\(async \(\) =>/);
+  assert.match(drawHome, /await import\("\.\/three-card"\)/);
+  assert.match(drawHome, /import \{ CARD_BACK, cards \} from "@\/content\/cards"/);
+  assert.match(drawHome, /<ThreeCard/);
+  assert.match(drawHome, /const flipDuration = reducedMotion \|\| staticFallback \? 180 : 1500/);
+  assert.match(drawHome, /preloadCardImages/);
+  assert.match(drawHome, /randomCardIndex\(\)/);
+  assert.match(drawHome, /const DRAW_PREFETCH_COUNT = 3/);
+  assert.match(drawHome, /drawQueueRef/);
+  assert.match(drawHome, /shuffledCardIndices/);
+  assert.match(drawHome, /preloadDrawQueue\(drawQueueRef\.current\)/);
+  assert.match(drawHome, /if \(!textureDidLoad\) setCardReady\(false\)/);
+  assert.match(drawHome, /sessionStorage\.setItem\(DRAW_SESSION_KEY/);
+  assert.doesNotMatch(drawHome, /requestIdleCallback/);
+  assert.match(drawHome, /await preloadCardImages/);
+  assert.match(drawHome, /const textureDidLoad = await Promise\.race/);
+  assert.match(drawHome, /className={`card-load-cover/);
+  assert.match(drawHome, /<RitualLoader variant="card"/);
+  assert.match(drawHome, /onFlip={flipCard}/);
+  assert.match(drawHome, /onClick={handleDrawButtonClick}/);
+  assert.match(drawHome, /const DEBUG_TRIPLE_CLICK_WINDOW = 720/);
+  assert.match(drawHome, /debugClickSequenceRef/);
+  assert.match(drawHome, /debugMode={debugMode}/);
+  assert.match(drawHome, /onNavigateGallery/);
+  assert.doesNotMatch(drawHome, /onFlip={drawCard}/);
+  assert.match(drawHome, /onReady=/);
+  assert.match(drawHome, /点击按钮抽卡 · 点击卡片翻面/);
+  assert.doesNotMatch(drawHome, /CardEdges|surface-response|CSS 固定光源/);
+
+  assert.match(homeEntry, /loadGalleryFlow/);
+  assert.match(homeEntry, /navigate\("gallery"\)/);
+  assert.match(galleryEntry, /loadDrawHome/);
+  assert.match(galleryEntry, /navigate\("draw"\)/);
+  assert.match(siteNavigation, /window\.history\.pushState/);
+  assert.match(siteNavigation, /__presenceCardsView/);
+  assert.match(siteNavigation, /document\.title = VIEW_TITLES\[view\]/);
 
   assert.match(gallery, /preloadCardImages/);
   assert.match(gallery, /viewer-card-placeholder/);
@@ -112,7 +130,10 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(gallery, /preloadCardImagesWithRetry/);
   assert.match(gallery, /galleryLoadFailed/);
   assert.match(gallery, /gallery-load-retry/);
-  assert.match(gallery, /gallery-tile-fallback/);
+  assert.match(gallery, /gallery-tile-placeholder/);
+  assert.match(gallery, /GALLERY_INITIAL_PRELOAD_COUNT = 15/);
+  assert.match(gallery, /loading={shouldLoadEagerly \? "eager" : "lazy"}/);
+  assert.match(gallery, /onNavigateHome/);
   assert.match(gallery, /<RitualLoader variant="gallery"/);
   assert.match(gallery, /WINDOWED_GALLERY_THRESHOLD = 60/);
   assert.match(gallery, /new URLSearchParams\(window\.location\.search\)/);
