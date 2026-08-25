@@ -1,0 +1,44 @@
+- main [ref=f3e2]:
+  - generic [ref=f3e3]:
+    - generic [ref=f3e4]:
+      - link "← 返回抽卡" [ref=f3e5] [cursor=pointer]:
+        - /url: /
+      - generic [ref=f3e6]: DEPTH LAB · 01
+    - generic [ref=f3e7]:
+      - generic [ref=f3e8]:
+        - paragraph [ref=f3e9]: B 方案的遮挡边缘实验
+        - heading "同样的视差，分别检查模型与边缘处理" [level=1] [ref=f3e10]
+        - paragraph [ref=f3e11]: 1 是旧基准，2 只换 DA3，3 再处理鱼与花的遮挡边缘。
+      - generic "实验控制" [ref=f3e12]:
+        - generic "选择测试卡片" [ref=f3e13]:
+          - button "鱼 · 理想" [pressed] [ref=f3e14] [cursor=pointer]
+          - button "花 · 细节" [ref=f3e15] [cursor=pointer]
+          - button "倒影 · 困难" [ref=f3e16] [cursor=pointer]
+        - generic [ref=f3e17]:
+          - generic [ref=f3e18]:
+            - text: 视差强度
+            - status "视差强度 68" [ref=f3e19]: "68"
+          - slider [ref=f3e20]: "68"
+  - region "三种深度视差方案" [ref=f3e21]:
+    - article [ref=f3e22]:
+      - generic [ref=f3e23]:
+        - generic [ref=f3e24]: "1"
+        - generic [ref=f3e25]:
+          - heading "V2 · B 原版" [level=2] [ref=f3e26]
+          - paragraph [ref=f3e27]: 保留上一轮的 B，作为错位基准。
+      - button "拖动查看自由只能发生在当下的深度视差" [ref=f3e28]
+    - article [ref=f3e31]:
+      - generic [ref=f3e32]:
+        - generic [ref=f3e33]: "2"
+        - generic [ref=f3e34]:
+          - heading "DA3 · B 原版" [level=2] [ref=f3e35]
+          - paragraph [ref=f3e36]: 只替换深度模型，位移算法不变。
+      - button "拖动查看自由只能发生在当下的深度视差" [ref=f3e37]
+    - article [ref=f3e40]:
+      - generic [ref=f3e41]:
+        - generic [ref=f3e42]: "3"
+        - generic [ref=f3e43]:
+          - heading "DA3 · 遮挡过渡" [level=2] [ref=f3e44]
+          - paragraph [ref=f3e45]: 前景边缘扩张，并做四次迭代重投影。
+      - button "拖动查看自由只能发生在当下的深度视差" [ref=f3e46]
+  - generic [ref=f3e49]: Depth Anything V2 Base / DA3Mono-Large · 深度图离线生成 · 浏览器仅运行 Three.js shader

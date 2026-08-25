@@ -1,0 +1,44 @@
+- main [ref=f6e2]:
+  - generic [ref=f6e3]:
+    - generic [ref=f6e4]:
+      - link "← 返回抽卡" [ref=f6e5] [cursor=pointer]:
+        - /url: /
+      - generic [ref=f6e6]: DEPTH LAB · 01
+    - generic [ref=f6e7]:
+      - generic [ref=f6e8]:
+        - paragraph [ref=f6e9]: B 方案的遮挡边缘实验
+        - heading "只保留 V2，继续处理极限角度" [level=1] [ref=f6e10]
+        - paragraph [ref=f6e11]: 1 是当前最佳；2 保护危险边缘；3 重新寻找正确前后层。
+      - generic "实验控制" [ref=f6e12]:
+        - generic "选择测试卡片" [ref=f6e13]:
+          - button "鱼 · 理想" [ref=f6e14] [cursor=pointer]
+          - button "花 · 细节" [active] [pressed] [ref=f6e15] [cursor=pointer]
+          - button "倒影 · 困难" [ref=f6e16] [cursor=pointer]
+        - generic [ref=f6e17]:
+          - generic [ref=f6e18]:
+            - text: 视差强度
+            - status "视差强度 68" [ref=f6e19]: "68"
+          - slider [ref=f6e20]: "68"
+  - region "三种 V2 深度视差方案" [ref=f6e21]:
+    - article [ref=f6e22]:
+      - generic [ref=f6e23]:
+        - generic [ref=f6e24]: "1"
+        - generic [ref=f6e25]:
+          - heading "V2 · 当前过渡" [level=2] [ref=f6e26]
+          - paragraph [ref=f6e27]: 保留你刚才选中的方案作为基准。
+      - button "拖动查看永远对当下说是的深度视差" [ref=f6e50]
+    - article [ref=f6e31]:
+      - generic [ref=f6e32]:
+        - generic [ref=f6e33]: "2"
+        - generic [ref=f6e34]:
+          - heading "V2 · 极限保护" [level=2] [ref=f6e35]
+          - paragraph [ref=f6e36]: 扩大边缘缓冲，极限角度只压缩高风险区域。
+      - button "拖动查看永远对当下说是的深度视差" [ref=f6e53]
+    - article [ref=f6e40]:
+      - generic [ref=f6e41]:
+        - generic [ref=f6e42]: "3"
+        - generic [ref=f6e43]:
+          - heading "V2 · 深度重投影" [level=2] [ref=f6e44]
+          - paragraph [ref=f6e45]: 沿视线搜索前后层，优先选择一致的前景表面。
+      - button "拖动查看永远对当下说是的深度视差" [ref=f6e56]
+  - generic [ref=f6e49]: Depth Anything V2 Base · 预计算遮挡缓冲 · 浏览器运行 Three.js shader

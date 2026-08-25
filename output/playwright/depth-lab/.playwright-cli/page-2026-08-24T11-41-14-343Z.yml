@@ -1,0 +1,44 @@
+- main [ref=f1e2]:
+  - generic [ref=f1e3]:
+    - generic [ref=f1e4]:
+      - link "← 返回抽卡" [ref=f1e5] [cursor=pointer]:
+        - /url: /
+      - generic [ref=f1e6]: DEPTH LAB · 01
+    - generic [ref=f1e7]:
+      - generic [ref=f1e8]:
+        - paragraph [ref=f1e9]: 单张插画的空间层次实验
+        - heading "拖动任意卡片，三种方案会同步响应" [level=1] [ref=f1e10]
+        - paragraph [ref=f1e11]: 首轮只验证可行性。桌面端移动鼠标，手机端在卡面内拖动。
+      - generic "实验控制" [ref=f1e12]:
+        - generic "选择测试卡片" [ref=f1e13]:
+          - button "鱼 · 理想" [pressed] [ref=f1e14] [cursor=pointer]
+          - button "花 · 细节" [ref=f1e15] [cursor=pointer]
+          - button "倒影 · 困难" [ref=f1e16] [cursor=pointer]
+        - generic [ref=f1e17]:
+          - generic [ref=f1e18]:
+            - text: 视差强度
+            - status "视差强度 68" [ref=f1e19]: "68"
+          - slider [ref=f1e20]: "68"
+  - region "三种深度视差方案" [ref=f1e21]:
+    - article [ref=f1e22]:
+      - generic [ref=f1e23]:
+        - generic [ref=f1e24]: A
+        - generic [ref=f1e25]:
+          - heading "原始深度" [level=2] [ref=f1e26]
+          - paragraph [ref=f1e27]: 整张卡直接位移，作为问题对照。
+      - button "拖动查看自由只能发生在当下的深度视差" [ref=f1e28]
+    - article [ref=f1e31]:
+      - generic [ref=f1e32]:
+        - generic [ref=f1e33]: B
+        - generic [ref=f1e34]:
+          - heading "保护框与文字" [level=2] [ref=f1e35]
+          - paragraph [ref=f1e36]: 固定边框和底部文字，只移动插画。
+      - button "拖动查看自由只能发生在当下的深度视差" [ref=f1e37]
+    - article [ref=f1e40]:
+      - generic [ref=f1e41]:
+        - generic [ref=f1e42]: C
+        - generic [ref=f1e43]:
+          - heading "浅视差 + 浮雕光" [level=2] [ref=f1e44]
+          - paragraph [ref=f1e45]: 减少位移，用深度变化补充内部光影。
+      - button "拖动查看自由只能发生在当下的深度视差" [ref=f1e46]
+  - generic [ref=f1e49]: Depth Anything V2 Base · 深度图离线生成 · 浏览器仅运行 Three.js shader

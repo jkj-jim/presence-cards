@@ -1,0 +1,44 @@
+- main [ref=f10e2]:
+  - generic [ref=f10e3]:
+    - generic [ref=f10e4]:
+      - link "← 返回抽卡" [ref=f10e5] [cursor=pointer]:
+        - /url: /
+      - generic [ref=f10e6]: DEPTH LAB · 01
+    - generic [ref=f10e7]:
+      - generic [ref=f10e8]:
+        - paragraph [ref=f10e9]: B 方案的遮挡边缘实验
+        - heading "基于重投影，继续减少像素拉伸" [level=1] [ref=f10e10]
+        - paragraph [ref=f10e11]: 1 是你选择的方案；2 提高采样精度；3 只修正局部拉伸。
+      - generic "实验控制" [ref=f10e12]:
+        - generic "选择测试卡片" [ref=f10e13]:
+          - button "鱼 · 理想" [ref=f10e14] [cursor=pointer]
+          - button "花 · 细节" [active] [pressed] [ref=f10e15] [cursor=pointer]
+          - button "倒影 · 困难" [ref=f10e16] [cursor=pointer]
+        - generic [ref=f10e17]:
+          - generic [ref=f10e18]:
+            - text: 视差强度
+            - status "视差强度 100" [ref=f10e50]: "100"
+          - slider [ref=f10e20]: "100"
+  - region "三种 V2 重投影视差方案" [ref=f10e21]:
+    - article [ref=f10e22]:
+      - generic [ref=f10e23]:
+        - generic [ref=f10e24]: "1"
+        - generic [ref=f10e25]:
+          - heading "重投影 · 当前" [level=2] [ref=f10e26]
+          - paragraph [ref=f10e27]: 原样保留你刚才选择的 3 作为基准。
+      - button "拖动查看永远对当下说是的深度视差" [ref=f10e51]
+    - article [ref=f10e31]:
+      - generic [ref=f10e32]:
+        - generic [ref=f10e33]: "2"
+        - generic [ref=f10e34]:
+          - heading "重投影 · 亚像素" [level=2] [ref=f10e35]
+          - paragraph [ref=f10e36]: 先粗搜再细搜，减少离散采样造成的拉伸。
+      - button "拖动查看永远对当下说是的深度视差" [ref=f10e54]
+    - article [ref=f10e40]:
+      - generic [ref=f10e41]:
+        - generic [ref=f10e42]: "3"
+        - generic [ref=f10e43]:
+          - heading "重投影 · 拉伸保护" [level=2] [ref=f10e44]
+          - paragraph [ref=f10e45]: 亚像素搜索后，只修正发生像素塌缩的边缘。
+      - button "拖动查看永远对当下说是的深度视差" [ref=f10e57]
+  - generic [ref=f10e49]: Depth Anything V2 Base · 两级重投影搜索 · 局部拉伸保护

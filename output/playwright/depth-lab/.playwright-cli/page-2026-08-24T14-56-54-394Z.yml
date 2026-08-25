@@ -1,0 +1,44 @@
+- main [ref=f8e2]:
+  - generic [ref=f8e3]:
+    - generic [ref=f8e4]:
+      - link "← 返回抽卡" [ref=f8e5] [cursor=pointer]:
+        - /url: /
+      - generic [ref=f8e6]: DEPTH LAB · 01
+    - generic [ref=f8e7]:
+      - generic [ref=f8e8]:
+        - paragraph [ref=f8e9]: B 方案的遮挡边缘实验
+        - heading "基于重投影，继续减少像素拉伸" [level=1] [ref=f8e10]
+        - paragraph [ref=f8e11]: 1 是你选择的方案；2 提高采样精度；3 尝试补足被遮挡背景。
+      - generic "实验控制" [ref=f8e12]:
+        - generic "选择测试卡片" [ref=f8e13]:
+          - button "鱼 · 理想" [pressed] [ref=f8e14] [cursor=pointer]
+          - button "花 · 细节" [ref=f8e15] [cursor=pointer]
+          - button "倒影 · 困难" [ref=f8e16] [cursor=pointer]
+        - generic [ref=f8e17]:
+          - generic [ref=f8e18]:
+            - text: 视差强度
+            - status "视差强度 68" [ref=f8e19]: "68"
+          - slider [ref=f8e20]: "68"
+  - region "三种 V2 重投影视差方案" [ref=f8e21]:
+    - article [ref=f8e22]:
+      - generic [ref=f8e23]:
+        - generic [ref=f8e24]: "1"
+        - generic [ref=f8e25]:
+          - heading "重投影 · 当前" [level=2] [ref=f8e26]
+          - paragraph [ref=f8e27]: 原样保留你刚才选择的 3 作为基准。
+      - button "拖动查看自由只能发生在当下的深度视差" [ref=f8e28]
+    - article [ref=f8e31]:
+      - generic [ref=f8e32]:
+        - generic [ref=f8e33]: "2"
+        - generic [ref=f8e34]:
+          - heading "重投影 · 亚像素" [level=2] [ref=f8e35]
+          - paragraph [ref=f8e36]: 先粗搜再细搜，减少离散采样造成的拉伸。
+      - button "拖动查看自由只能发生在当下的深度视差" [ref=f8e37]
+    - article [ref=f8e40]:
+      - generic [ref=f8e41]:
+        - generic [ref=f8e42]: "3"
+        - generic [ref=f8e43]:
+          - heading "重投影 · 背景补缝" [level=2] [ref=f8e44]
+          - paragraph [ref=f8e45]: 亚像素搜索后，只在缺失区域混入补全背景。
+      - button "拖动查看自由只能发生在当下的深度视差" [ref=f8e46]
+  - generic [ref=f8e49]: Depth Anything V2 Base · 两级重投影搜索 · 离线背景补缝
