@@ -2,7 +2,9 @@
 
 import { preloadCardImage } from "@/app/card-image-cache";
 import {
+  ClampToEdgeWrapping,
   LinearFilter,
+  NoColorSpace,
   SRGBColorSpace,
   Texture,
   type WebGLRenderer,
@@ -31,7 +33,7 @@ function pruneTextures() {
   });
 }
 
-function createEntry(src: string) {
+function createEntry(src: string, dataTexture: boolean) {
   const entry: TextureEntry = {
     promise: Promise.resolve(null as unknown as Texture),
     texture: null,
@@ -42,7 +44,12 @@ function createEntry(src: string) {
   entry.promise = preloadCardImage(src, "high")
     .then((image) => {
       const texture = new Texture(image);
-      texture.colorSpace = SRGBColorSpace;
+      // 深度图存的是数值不是颜色，走 sRGB 解码会把整条深度曲线掰弯。
+      texture.colorSpace = dataTexture ? NoColorSpace : SRGBColorSpace;
+      if (dataTexture) {
+        texture.wrapS = ClampToEdgeWrapping;
+        texture.wrapT = ClampToEdgeWrapping;
+      }
       texture.generateMipmaps = false;
       texture.minFilter = LinearFilter;
       texture.magFilter = LinearFilter;
@@ -60,8 +67,12 @@ function createEntry(src: string) {
   return entry;
 }
 
-export async function acquireCardTexture(src: string, renderer: WebGLRenderer) {
-  const entry = textureCache.get(src) ?? createEntry(src);
+export async function acquireCardTexture(
+  src: string,
+  renderer: WebGLRenderer,
+  { dataTexture = false } = {},
+) {
+  const entry = textureCache.get(src) ?? createEntry(src, dataTexture);
   entry.references += 1;
   entry.lastUsed = performance.now();
 

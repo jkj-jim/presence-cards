@@ -400,6 +400,10 @@ export function GalleryFlow({
     void preloadCardImage(cards[selectedIndex].src, "high").catch(() => {
       if (active) setViewerLoadFailed(true);
     });
+    // 与抽卡页一致：深度图和大图并发拉，失败只是没有视差，不算查看器加载失败。
+    void preloadCardImage(cards[selectedIndex].depthSrc, "high").catch(
+      () => undefined,
+    );
 
     return () => {
       active = false;
@@ -638,6 +642,7 @@ export function GalleryFlow({
                 <ThreeCard
                   key={viewerRetryKey}
                   frontSrc={cards[selectedIndex].src}
+                  depthSrc={cards[selectedIndex].depthSrc}
                   frontAlt={cards[selectedIndex].alt}
                   frontVisible={frontVisible}
                   flipTurns={flipTurns}

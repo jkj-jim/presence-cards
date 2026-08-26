@@ -182,6 +182,12 @@ export function DrawHome({
     void preloadCardImage(card.src, "high").catch(() => {
       setLoadFailed(true);
     });
+    // 深度图与正面大图并发拉取，而不是等大图解码完再排队：它只有约 46KB，
+    // 早到就能让视差早点接上。失败只是没有视差，卡片本身不受影响，
+    // 所以不置 loadFailed，也不阻断后续预取。
+    if (card.depthSrc) {
+      void preloadCardImage(card.depthSrc, "high").catch(() => undefined);
+    }
   }, [card]);
 
   const preloadGallery = useCallback(() => {
@@ -199,7 +205,8 @@ export function DrawHome({
     async (queue: readonly number[]) => {
       const [nextIndex, ...laterIndices] = queue.slice(0, DRAW_PREFETCH_COUNT);
       if (nextIndex !== undefined) {
-        // 首张卡完成后，先确保下一张可立即揭示；再用较低优先级准备后续两张。
+        // 当前卡的深度图已在上面的 effect 里与大图并发拉取，这里不再排队。
+        // 先确保下一张可立即揭示；再用较低优先级准备后续两张。
         // 只有这批抽卡素材全部结束后，才让画廊缩略图进入后台队列。
         await preloadCardImage(cards[nextIndex].src, "high").catch(
           () => undefined,
@@ -482,6 +489,7 @@ export function DrawHome({
                 <ThreeCard
                   key={retryKey}
                   frontSrc={card.src}
+                  depthSrc={card.depthSrc}
                   frontAlt={card.alt}
                   frontVisible={frontVisible}
                   flipTurns={flipTurns}

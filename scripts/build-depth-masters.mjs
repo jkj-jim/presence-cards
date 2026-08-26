@@ -28,15 +28,12 @@ const only = args
   ?.split(",")
   .filter(Boolean);
 
-const toolDir = process.env.DEPTH_TOOL_DIR;
-if (!toolDir) {
-  console.error(
-    "缺少 DEPTH_TOOL_DIR。它应指向本地的 Depth-Anything-V2 仓库副本，例如：\n" +
-      "  DEPTH_TOOL_DIR=~/local-tools/depth-anything-v2 npm run build:depth-masters\n" +
-      "首次使用请先按 docs/卡片深度母版生成流程.md 的「一次性环境准备」配置。",
-  );
-  process.exit(1);
-}
+// 默认放在项目的同级目录：约 1.1GB 的第三方工具和模型，放在仓库外面就不需要
+// .gitignore 规则，也不会被 git clean -xdf 误删；同时紧挨着项目，肉眼可见、
+// 便于日后一并清理——比藏在 ~/Library 深处好维护。
+const DEFAULT_TOOL_DIR = resolve(process.cwd(), "../depth-anything-v2");
+
+const toolDir = process.env.DEPTH_TOOL_DIR ?? DEFAULT_TOOL_DIR;
 
 // 虚拟环境默认在仓库副本内，但也允许放在别处（用 DEPTH_PYTHON 指到具体的
 // python 可执行文件）。
@@ -47,14 +44,18 @@ const runner = resolve(toolDir, "run.py");
 const checkpoint = resolve(toolDir, `checkpoints/depth_anything_v2_${ENCODER}.pth`);
 
 for (const [path, hint] of [
+  [runner, "Depth-Anything-V2 仓库副本缺失或不完整"],
   [python, "虚拟环境未创建，或用 DEPTH_PYTHON 指定"],
-  [runner, "仓库副本不完整"],
   [checkpoint, "checkpoint 未下载"],
 ]) {
   try {
     await access(path);
   } catch {
-    console.error(`找不到 ${path}（${hint}）。见 docs/卡片深度母版生成流程.md`);
+    console.error(
+      `找不到 ${path}\n  （${hint}）\n` +
+        `  工具目录：${toolDir}${process.env.DEPTH_TOOL_DIR ? "（来自 DEPTH_TOOL_DIR）" : "（默认位置）"}\n` +
+        `  首次使用请按 docs/卡片深度母版生成流程.md 的「一次性环境准备」配置。`,
+    );
     process.exit(1);
   }
 }
@@ -88,6 +89,19 @@ const fronts = (await readdir(FRONT_DIR))
 
 if (!fronts.length) {
   console.error(only ? `没有匹配的正面母版：${only.join(", ")}` : `${FRONT_DIR} 是空的`);
+  process.exit(1);
+}
+
+// 重算会覆盖经 /depth-lab 目视验收过的基线。其中 accept-act 和 observe 当初是用
+// 线上 q90 WebP 而非 JPEG 母版生成的，重算必然与现状不同（详见文档同名小节）。
+// 所以全量重算必须显式要求，不能是省略参数时的默认行为。
+if (!only && !args.includes("--all")) {
+  console.error(
+    `拒绝执行：未指定 --only，会重算并覆盖全部 ${fronts.length} 张母版。\n\n` +
+      `  处理新卡：  npm run build:depth-masters -- --only=<id>\n` +
+      `  确实要全量重算：  npm run build:depth-masters -- --all\n\n` +
+      `现有母版是经 /depth-lab 目视验收过的基线，重新推理不保证比特级一致。`,
+  );
   process.exit(1);
 }
 

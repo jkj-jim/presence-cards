@@ -1,6 +1,6 @@
 "use client";
 
-import { CARD_BACK } from "@/content/cards";
+import { CARD_BACK, CARD_DIMENSIONS } from "@/content/cards";
 import { createCardBackReliefTexture } from "@/app/card-back-relief";
 import { preloadCardImage } from "@/app/card-image-cache";
 import {
@@ -10,6 +10,7 @@ import {
 import { gsap } from "gsap";
 import {
   AmbientLight,
+  DataTexture,
   DirectionalLight,
   ExtrudeGeometry,
   Group,
@@ -24,6 +25,8 @@ import {
   ShapeGeometry,
   SpotLight,
   SRGBColorSpace,
+  type Texture,
+  Vector2,
   WebGLRenderer,
 } from "three";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -54,7 +57,6 @@ type PointerGesture = {
 
 const LIGHTING = {
   exposure: 1.18,
-  faceEmission: 0.1,
   ambient: 1.34,
   hemisphere: 0.84,
   directional: 0.48,
@@ -62,6 +64,86 @@ const LIGHTING = {
   spotAngle: 0.28,
   spotPenumbra: 0.48,
 } as const;
+
+// 卡面材质（/depth-lab 里的 B″ 方案）。自发光把画面按比例叠回光照结果之上，压平
+// 跨卡面的明暗梯度；低 clearcoat 砍掉那层与画面无关的白色反光——正是它在近黑底上
+// 翻倍提亮、把金线细节冲淡。两者各管一头：自发光管亮度，clearcoat 管反光总量。
+const FACE_MATERIAL = {
+  emissiveIntensity: 0.24,
+  roughness: 0.88,
+  clearcoat: 0.03,
+  clearcoatRoughness: 0.82,
+} as const;
+
+// 内部视差：深度图驱动的逐像素重投影。固定 18 步搜索，在指针位移方向上找
+// 「投影到当前像素、且尽量靠前」的源像素，从而在遮挡边界产生正确的前后关系。
+// 与 /depth-lab 中验证过的实现一致。
+const DEPTH_PARALLAX_SHADER = /* glsl */ `
+  uniform sampler2D uOcclusion;
+  uniform vec2 uPointer;
+  uniform vec2 uDepthTexel;
+  uniform float uIntensity;
+
+  // map_fragment 解出的重投影 UV，自发光阶段直接复用，省掉第二次搜索。
+  vec2 gDepthUv = vec2(0.5);
+
+  // 边框、顶部留白和底部标题栏不参与视差，否则印刷元素会被拉花。
+  float protectedArtworkMask(vec2 uv) {
+    float side = smoothstep(0.055, 0.115, uv.x) *
+      smoothstep(0.055, 0.115, 1.0 - uv.x);
+    float top = smoothstep(0.04, 0.095, 1.0 - uv.y);
+    float title = smoothstep(0.18, 0.275, uv.y);
+    return side * top * title;
+  }
+
+  vec4 evaluateDepthCandidate(
+    vec2 baseUv,
+    vec2 travel,
+    float travelPosition
+  ) {
+    vec2 candidateUv = clamp(
+      baseUv + travel * travelPosition,
+      vec2(0.002),
+      vec2(0.998)
+    );
+    // 通道契约见 docs/卡片深度母版生成流程.md：R 原始深度、G 37px 前景扩张、
+    // B 边缘风险。两者之差标示轮廓过渡带，据此偏向前景候选。
+    vec4 depthData = texture2D(uOcclusion, candidateUv);
+    float foregroundTransition = smoothstep(0.018, 0.16, depthData.g - depthData.r);
+    float solveDepth = mix(depthData.r, depthData.g, foregroundTransition * 0.72);
+    float shapedDepth = smoothstep(0.07, 0.93, solveDepth);
+    vec2 projectedUv = candidateUv +
+      uPointer * (shapedDepth - 0.48) * 0.029 * uIntensity *
+      protectedArtworkMask(candidateUv);
+    float projectionError = length((projectedUv - baseUv) / uDepthTexel);
+    float edgeRisk = smoothstep(0.035, 0.2, depthData.b);
+    float foregroundBias = shapedDepth * (0.42 + edgeRisk * 0.38);
+    return vec4(candidateUv, projectionError, projectionError - foregroundBias);
+  }
+
+  vec2 resolveDepthSurface(vec2 uv) {
+    if (length(uPointer) < 0.01 || uIntensity < 0.01) {
+      gDepthUv = uv;
+      return uv;
+    }
+
+    vec2 travel = uPointer * 0.029 * uIntensity;
+    vec2 bestUv = uv;
+    float bestScore = 100000.0;
+
+    for (int index = 0; index < 18; index++) {
+      float travelPosition = -0.6 + float(index) * (1.2 / 17.0);
+      vec4 candidate = evaluateDepthCandidate(uv, travel, travelPosition);
+      if (candidate.w < bestScore) {
+        bestScore = candidate.w;
+        bestUv = candidate.xy;
+      }
+    }
+
+    gDepthUv = bestUv;
+    return bestUv;
+  }
+`;
 
 function createRoundedShape() {
   const halfWidth = CARD_WIDTH / 2;
@@ -117,6 +199,7 @@ function createBodyGeometry() {
 
 export function ThreeCard({
   frontSrc,
+  depthSrc,
   frontAlt,
   frontVisible,
   flipTurns,
@@ -131,6 +214,8 @@ export function ThreeCard({
   onWebGLUnavailable,
 }: {
   frontSrc: string;
+  /** 内部视差用的深度图。缺省时卡面仍然正常显示，只是没有视差。 */
+  depthSrc?: string;
   frontAlt: string;
   frontVisible: boolean;
   flipTurns: number;
@@ -167,6 +252,14 @@ export function ThreeCard({
   const debugScaleTargetRef = useRef(1);
   const motionRef = useRef({ flip: flipTurns * Math.PI, lift: 0 });
   const frontMaterialRef = useRef<MeshPhysicalMaterial | null>(null);
+  const depthUniformsRef = useRef<{
+    uOcclusion: { value: Texture };
+    uPointer: { value: Vector2 };
+    uDepthTexel: { value: Vector2 };
+    uIntensity: { value: number };
+  } | null>(null);
+  // 深度图到位前保持 0；到位后在渲染循环里阻尼淡入，避免视差突然出现。
+  const depthTargetRef = useRef(0);
   const rendererRef = useRef<WebGLRenderer | null>(null);
   const requestedFrontSrcRef = useRef(frontSrc);
   const onReadyRef = useRef(onReady);
@@ -408,12 +501,62 @@ export function ThreeCard({
       // 纹理首帧尚未上传到 GPU 时保持暗色实体，不让默认白材质闪现。
       color: "#111718",
       emissive: "#000000",
-      emissiveIntensity: LIGHTING.faceEmission,
-      roughness: 0.7,
+      emissiveIntensity: FACE_MATERIAL.emissiveIntensity,
+      roughness: FACE_MATERIAL.roughness,
       metalness: 0.01,
-      clearcoat: 0.12,
-      clearcoatRoughness: 0.68,
+      clearcoat: FACE_MATERIAL.clearcoat,
+      clearcoatRoughness: FACE_MATERIAL.clearcoatRoughness,
     });
+
+    // 深度图未到位（或加载失败）时用 1×1 占位，着色器照常编译；此时 uIntensity
+    // 为 0，resolveDepthSurface 直接返回原 UV，等于没有视差。
+    const depthPlaceholder = new DataTexture(
+      new Uint8Array([128, 128, 0, 255]),
+      1,
+      1,
+    );
+    depthPlaceholder.needsUpdate = true;
+    const depthUniforms = {
+      uOcclusion: { value: depthPlaceholder as Texture },
+      uPointer: { value: new Vector2() },
+      uDepthTexel: { value: new Vector2(1 / CARD_DIMENSIONS.width, 1 / CARD_DIMENSIONS.height) },
+      uIntensity: { value: 0 },
+    };
+    depthUniformsRef.current = depthUniforms;
+
+    frontMaterial.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, depthUniforms);
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <map_pars_fragment>",
+          `#include <map_pars_fragment>\n${DEPTH_PARALLAX_SHADER}`,
+        )
+        .replace(
+          "#include <map_fragment>",
+          `
+            #ifdef USE_MAP
+              vec4 sampledDiffuseColor = texture2D(
+                map,
+                resolveDepthSurface(vMapUv)
+              );
+              #ifdef DECODE_VIDEO_TEXTURE
+                sampledDiffuseColor = sRGBTransferEOTF(sampledDiffuseColor);
+              #endif
+              diffuseColor *= sampledDiffuseColor;
+            #endif
+          `,
+        )
+        .replace(
+          "#include <emissivemap_fragment>",
+          `
+            #ifdef USE_EMISSIVEMAP
+              vec4 emissiveColor = texture2D(emissiveMap, gDepthUv);
+              totalEmissiveRadiance *= emissiveColor.rgb;
+            #endif
+          `,
+        );
+    };
+    frontMaterial.customProgramCacheKey = () => "presence-card-depth-v1";
     const backReliefTexture = createCardBackReliefTexture(renderer);
     const backMaterial = new MeshPhysicalMaterial({
       // 恢复程序化中央光缝的材质响应；圆环只存在于原始卡背图片中，
@@ -557,7 +700,9 @@ export function ThreeCard({
         ? debugRotationRef.current.x
         : reducedMotion
           ? 0
-          : MathUtils.degToRad(pointer.y * -12 + idleTiltX * idleWeight);
+          // 指针 y 取屏幕坐标（向下为正）。three 里 rotation.x 为正会把上边缘转向
+          // 相机，所以正号才等于「hover 哪边、哪边远离」——与水平轴一致。
+          : MathUtils.degToRad(pointer.y * 12 + idleTiltX * idleWeight);
       const targetY = debugging
         ? debugRotationRef.current.y
         : reducedMotion
@@ -573,6 +718,25 @@ export function ThreeCard({
         delta,
       );
       renderedTiltRef.current = { x: tiltX, y: tiltY };
+
+      // 视差指针直接由已阻尼的倾斜角反推，而不是另存一份阻尼值——这样内部视差
+      // 与肉眼看到的整卡姿态严格同步，待机浮动和调试模式也自动跟上。
+      const depth = depthUniformsRef.current;
+      if (depth) {
+        // 着色器沿用 /depth-lab 的约定：uPointer 的 y 向上为正，与这里的屏幕坐标
+        // 相反，所以取负。漏掉这个负号会让垂直视差整个反向。
+        depth.uPointer.value.set(
+          MathUtils.clamp(MathUtils.radToDeg(tiltY) / 18, -1, 1),
+          MathUtils.clamp(-MathUtils.radToDeg(tiltX) / 12, -1, 1),
+        );
+        depth.uIntensity.value = MathUtils.damp(
+          depth.uIntensity.value,
+          depthTargetRef.current,
+          4,
+          delta,
+        );
+      }
+
       card.rotation.x = tiltX;
       card.rotation.y = motionRef.current.flip + tiltY;
       card.scale.setScalar(cardScale);
@@ -625,6 +789,7 @@ export function ThreeCard({
       faceGeometry.dispose();
       bodyGeometry.dispose();
       frontMaterial.dispose();
+      depthPlaceholder.dispose();
       backMaterial.dispose();
       backReliefTexture?.dispose();
       capMaterial.dispose();
@@ -636,6 +801,7 @@ export function ThreeCard({
       renderer.dispose();
       rendererRef.current = null;
       frontMaterialRef.current = null;
+      depthUniformsRef.current = null;
     };
   }, [notifyWhenReady, reducedMotion]);
 
@@ -680,6 +846,37 @@ export function ThreeCard({
       }
     };
   }, [frontSrc, notifyWhenReady, reducedMotion]);
+
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    const uniforms = depthUniformsRef.current;
+    if (!renderer || !uniforms || !depthSrc) return;
+
+    // 换卡时立刻停掉视差：上一张的深度图配新画面会解出错误的遮挡关系。
+    depthTargetRef.current = 0;
+    uniforms.uIntensity.value = 0;
+
+    let active = true;
+    let acquired = true;
+    void acquireCardTexture(depthSrc, renderer, { dataTexture: true })
+      .then((texture) => {
+        if (!active) return;
+        uniforms.uOcclusion.value = texture;
+        depthTargetRef.current = 1;
+        resumeRenderRef.current();
+      })
+      // 深度图是纯增强，取不到就维持没有视差的静态卡面，不打扰用户。
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+      depthTargetRef.current = 0;
+      if (acquired) {
+        releaseCardTexture(depthSrc);
+        acquired = false;
+      }
+    };
+  }, [depthSrc]);
 
   return (
     <button
