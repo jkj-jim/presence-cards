@@ -55,21 +55,41 @@ const LIGHTING = {
   spotPenumbra: 0.48,
 } as const;
 
-// 方案 C 把一部分环境光的能量挪给主光：环境光越平均，深度浮雕越看不出来。
-const DEPTH_LIGHTING = {
-  exposure: 1.2,
-  ambient: 0.88,
-  hemisphere: 0.58,
-  directional: 0.42,
-  spotIntensity: 66,
-  spotAngle: 0.42,
-  spotPenumbra: 0.7,
+// 整卡旋转幅度：所有方案共用，差别只在卡面材质。
+const TILT_DEGREES = { yaw: 18, pitch: -12 } as const;
+
+// 各方案唯一的差异点。自发光把彩图按比例叠回光照结果之上，压平跨卡面的
+// 明暗梯度；roughness / clearcoat 则是从物理侧削掉漆面反光。
+const FACE_MATERIALS = {
+  current: {
+    emissiveIntensity: 0,
+    roughness: 0.7,
+    clearcoat: 0.12,
+    clearcoatRoughness: 0.68,
+  },
+  clarity: {
+    emissiveIntensity: 0.24,
+    roughness: 0.82,
+    clearcoat: 0.06,
+    clearcoatRoughness: 0.82,
+  },
+  // 保持 B 的自发光（亮度不动），只砍镜面反射层。实测表明这批近黑底的画上，
+  // "被斜照的板子"那个观感主要由清漆层贡献，与自发光无关，两者可以拆开调。
+  "clarity-matte": {
+    emissiveIntensity: 0.24,
+    roughness: 0.88,
+    clearcoat: 0.03,
+    clearcoatRoughness: 0.82,
+  },
 } as const;
 
-// 主光在卡面 UV 上的方向（由 fixedLight 的世界坐标换算，用于浮雕投影）。
-const KEY_LIGHT_UV = new Vector2(-1.65 / CARD_WIDTH, 2.05 / CARD_HEIGHT).normalize();
+const MODE_LABELS = {
+  current: "当前完整",
+  clarity: "视差优先",
+  "clarity-matte": "视差优先·去漆面",
+} as const;
 
-export type PresentationMode = "current" | "clarity" | "depth-light";
+export type PresentationMode = keyof typeof FACE_MATERIALS;
 export type SharedPointer = { x: number; y: number; active: boolean };
 type PointerGesture = {
   active: boolean;
@@ -84,9 +104,8 @@ const depthSearchShader = /* glsl */ `
   uniform vec2 uDepthTexel;
   uniform float uIntensity;
 
-  // map_fragment 解出的卡面深度，后面的法线与打光阶段直接复用。
+  // map_fragment 解出的重投影 UV，自发光阶段直接复用，省掉第二次搜索。
   vec2 gDepthUv = vec2(0.5);
-  float gDepthHeight = 0.5;
 
   float protectedArtworkMask(vec2 uv) {
     float side = smoothstep(0.055, 0.115, uv.x) *
@@ -94,18 +113,6 @@ const depthSearchShader = /* glsl */ `
     float top = smoothstep(0.04, 0.095, 1.0 - uv.y);
     float title = smoothstep(0.18, 0.275, uv.y);
     return side * top * title;
-  }
-
-  float shapeDepth(vec4 depthData) {
-    float foregroundTransition = smoothstep(0.018, 0.16, depthData.b - depthData.r);
-    float solveDepth = mix(depthData.r, depthData.b, foregroundTransition * 0.72);
-    return smoothstep(0.07, 0.93, solveDepth);
-  }
-
-  float depthHeightAt(vec2 uv) {
-    return shapeDepth(
-      texture2D(uOcclusion, clamp(uv, vec2(0.002), vec2(0.998)))
-    );
   }
 
   vec4 evaluateDepthCandidate(
@@ -119,7 +126,9 @@ const depthSearchShader = /* glsl */ `
       vec2(0.998)
     );
     vec4 depthData = texture2D(uOcclusion, candidateUv);
-    float shapedDepth = shapeDepth(depthData);
+    float foregroundTransition = smoothstep(0.018, 0.16, depthData.b - depthData.r);
+    float solveDepth = mix(depthData.r, depthData.b, foregroundTransition * 0.72);
+    float shapedDepth = smoothstep(0.07, 0.93, solveDepth);
     vec2 projectedUv = candidateUv +
       uPointer * (shapedDepth - 0.48) * 0.029 * uIntensity *
       protectedArtworkMask(candidateUv);
@@ -148,55 +157,8 @@ const depthSearchShader = /* glsl */ `
   }
 
   vec2 resolveDepthSurface(vec2 uv) {
-    vec2 projectedUv = depthSearchProjection(uv);
-    gDepthUv = projectedUv;
-    gDepthHeight = depthHeightAt(projectedUv);
-    return projectedUv;
-  }
-`;
-
-// 方案 C：让同一张深度图既驱动视差，也驱动法线浮雕、投影和明暗分层。
-const depthLightShader = /* glsl */ `
-  uniform float uDepthLight;
-  uniform float uDepthRelief;
-  uniform vec2 uKeyLightUv;
-
-  // 视差用的保护遮罩边缘很紧（防止边框被拉花），但同样的硬边用在打光上
-  // 会在印刷边框内侧留下一圈亮环，所以打光单独用一条更长的过渡带。
-  float depthLightMask(vec2 uv) {
-    float side = smoothstep(0.045, 0.26, uv.x) *
-      smoothstep(0.045, 0.26, 1.0 - uv.x);
-    float top = smoothstep(0.03, 0.17, 1.0 - uv.y);
-    float title = smoothstep(0.16, 0.34, uv.y);
-    return side * top * title;
-  }
-
-  // 深度梯度当作高度场梯度；轮廓断层处收敛，避免剪影边缘炸出硬边。
-  vec2 depthReliefGradient(vec2 uv) {
-    vec2 radius = uDepthTexel * 2.6;
-    float left = depthHeightAt(uv - vec2(radius.x, 0.0));
-    float right = depthHeightAt(uv + vec2(radius.x, 0.0));
-    float down = depthHeightAt(uv - vec2(0.0, radius.y));
-    float up = depthHeightAt(uv + vec2(0.0, radius.y));
-    float silhouette = smoothstep(0.03, 0.24, texture2D(uOcclusion, uv).a);
-    return vec2(right - left, up - down) * 0.5 * mix(1.0, 0.24, silhouette);
-  }
-
-  // 朝主光方向步进高度场，前景层挡住后景层就落影；拖动时光向跟着扫过去。
-  float depthCastShadow(vec2 uv, float height) {
-    vec2 lightUv = normalize(uKeyLightUv + uPointer * vec2(0.9, 0.6));
-    float occlusion = 0.0;
-
-    for (int index = 1; index <= 12; index++) {
-      float travel = float(index) * (0.055 / 12.0);
-      float sampled = depthHeightAt(uv + lightUv * travel);
-      occlusion = max(
-        occlusion,
-        smoothstep(0.0, 0.085, sampled - (height + travel * 2.2))
-      );
-    }
-
-    return occlusion;
+    gDepthUv = depthSearchProjection(uv);
+    return gDepthUv;
   }
 `;
 
@@ -290,8 +252,6 @@ export function DepthParallaxCard({
   occlusionSrc,
   alt,
   intensity,
-  depthLight = 0,
-  depthRelief = 0,
   presentationMode,
   pointerRef,
 }: {
@@ -299,13 +259,9 @@ export function DepthParallaxCard({
   occlusionSrc: string;
   alt: string;
   intensity: number;
-  depthLight?: number;
-  depthRelief?: number;
   presentationMode: PresentationMode;
   pointerRef: RefObject<SharedPointer>;
 }) {
-  const clarityMode = presentationMode === "clarity";
-  const depthLightMode = presentationMode === "depth-light";
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gestureRef = useRef<PointerGesture>({
     active: false,
@@ -315,8 +271,6 @@ export function DepthParallaxCard({
   });
   const suppressClickRef = useRef(false);
   const intensityRef = useRef(intensity);
-  const depthLightRef = useRef(depthLight);
-  const depthReliefRef = useRef(depthRelief);
   const motionRef = useRef({ flip: 0, lift: 0 });
   const initializedFlipRef = useRef(false);
   const [flipTurns, setFlipTurns] = useState(0);
@@ -326,9 +280,7 @@ export function DepthParallaxCard({
 
   useEffect(() => {
     intensityRef.current = intensity;
-    depthLightRef.current = depthLight;
-    depthReliefRef.current = depthRelief;
-  }, [depthLight, depthRelief, intensity]);
+  }, [intensity]);
 
   useEffect(() => {
     const targetFlip = flipTurns * Math.PI;
@@ -391,10 +343,9 @@ export function DepthParallaxCard({
     renderer.setPixelRatio(
       Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2),
     );
-    const lighting = depthLightMode ? DEPTH_LIGHTING : LIGHTING;
     renderer.outputColorSpace = SRGBColorSpace;
     renderer.toneMapping = NeutralToneMapping;
-    renderer.toneMappingExposure = lighting.exposure;
+    renderer.toneMappingExposure = LIGHTING.exposure;
 
     const scene = new Scene();
     const camera = new PerspectiveCamera(36, CARD_ASPECT, 0.1, 20);
@@ -402,23 +353,23 @@ export function DepthParallaxCard({
     const card = new Group();
     scene.add(card);
 
-    scene.add(new AmbientLight("#f5f8f5", lighting.ambient));
+    scene.add(new AmbientLight("#f5f8f5", LIGHTING.ambient));
     scene.add(
-      new HemisphereLight("#edf7f6", "#303838", lighting.hemisphere),
+      new HemisphereLight("#edf7f6", "#303838", LIGHTING.hemisphere),
     );
     const fixedLight = new SpotLight(
       "#fffdf7",
-      lighting.spotIntensity,
+      LIGHTING.spotIntensity,
       9,
-      lighting.spotAngle,
-      lighting.spotPenumbra,
+      LIGHTING.spotAngle,
+      LIGHTING.spotPenumbra,
       2,
     );
     fixedLight.position.set(-1.65, 2.05, 3.45);
     scene.add(fixedLight, fixedLight.target);
     const neutralFill = new DirectionalLight(
       "#e7f0ed",
-      lighting.directional,
+      LIGHTING.directional,
     );
     neutralFill.position.set(1.8, 0.8, 3.5);
     scene.add(neutralFill);
@@ -444,8 +395,6 @@ export function DepthParallaxCard({
     let meshesReady = false;
     const parallaxPointer = new Vector2();
     const parallaxIntensity = { value: intensityRef.current };
-    const depthLightAmount = { value: depthLightRef.current };
-    const depthReliefAmount = { value: depthReliefRef.current };
     const reducedMotion = window.matchMedia(
       "(prefers-reduced-motion: reduce)",
     ).matches;
@@ -484,12 +433,10 @@ export function DepthParallaxCard({
       currentY = MathUtils.damp(currentY, targetY, 8, delta);
       parallaxPointer.set(currentX, currentY);
       parallaxIntensity.value = intensityRef.current;
-      depthLightAmount.value = depthLightRef.current;
-      depthReliefAmount.value = depthReliefRef.current;
-      card.rotation.x = MathUtils.degToRad(currentY * (clarityMode ? -5 : -12));
+      card.rotation.x = MathUtils.degToRad(currentY * TILT_DEGREES.pitch);
       card.rotation.y =
         motionRef.current.flip +
-        MathUtils.degToRad(currentX * (clarityMode ? 8 : 18));
+        MathUtils.degToRad(currentX * TILT_DEGREES.yaw);
       const idleLift = reducedMotion ? 0 : Math.sin(seconds * 0.52) * 0.012;
       card.position.y = motionRef.current.lift * 0.18 + idleLift;
       card.position.z = motionRef.current.lift + idleLift * 0.36;
@@ -565,19 +512,18 @@ export function DepthParallaxCard({
           clearcoat: 0.18,
           clearcoatRoughness: 0.58,
         });
+        const face = FACE_MATERIALS[presentationMode];
+        const selfLit = face.emissiveIntensity > 0;
         frontMaterial = new MeshPhysicalMaterial({
           color: "#ffffff",
           map: imageTexture,
-          emissive: clarityMode ? "#ffffff" : "#000000",
-          emissiveMap: clarityMode ? imageTexture : null,
-          emissiveIntensity: clarityMode ? 0.24 : 0,
-          roughness: clarityMode ? 0.82 : 0.7,
+          emissive: selfLit ? "#ffffff" : "#000000",
+          emissiveMap: selfLit ? imageTexture : null,
+          emissiveIntensity: face.emissiveIntensity,
+          roughness: face.roughness,
           metalness: 0.01,
-          clearcoat: clarityMode ? 0.06 : 0.12,
-          clearcoatRoughness: clarityMode ? 0.82 : 0.68,
-          // 只为拿到 three 的 perturbNormalArb 与 TBN；实际梯度由深度图现算。
-          bumpMap: depthLightMode ? occlusionTexture : null,
-          bumpScale: 0,
+          clearcoat: face.clearcoat,
+          clearcoatRoughness: face.clearcoatRoughness,
         });
         frontMaterial.onBeforeCompile = (shader) => {
           shader.uniforms.uOcclusion = { value: occlusionTexture };
@@ -613,50 +559,6 @@ export function DepthParallaxCard({
                   vec4 emissiveColor = texture2D(emissiveMap, gDepthUv);
                   totalEmissiveRadiance *= emissiveColor.rgb;
                 #endif
-              `,
-            );
-
-          if (!depthLightMode) return;
-
-          shader.uniforms.uDepthLight = depthLightAmount;
-          shader.uniforms.uDepthRelief = depthReliefAmount;
-          shader.uniforms.uKeyLightUv = { value: KEY_LIGHT_UV };
-          shader.fragmentShader = shader.fragmentShader
-            .replace(
-              "#include <bumpmap_pars_fragment>",
-              `#include <bumpmap_pars_fragment>\n${depthLightShader}`,
-            )
-            .replace(
-              "#include <normal_fragment_maps>",
-              `
-                normal = perturbNormalArb(
-                  -vViewPosition,
-                  normal,
-                  depthReliefGradient(gDepthUv) *
-                    (uDepthRelief * depthLightMask(gDepthUv)),
-                  faceDirection
-                );
-              `,
-            )
-            .replace(
-              "#include <lights_fragment_end>",
-              `
-                #include <lights_fragment_end>
-                float depthLift = (gDepthHeight - 0.5) * 2.0;
-                float depthWeight = uDepthLight * depthLightMask(gDepthUv);
-                float depthShadowFactor = 1.0 -
-                  depthCastShadow(gDepthUv, gDepthHeight) * 0.68 * depthWeight;
-                // 明暗分层刻意留浅：画面本身已经画好了光，浮雕和投影负责立体感，
-                // 这里只做一点前后景的空气透视，不去改画面原有的明度关系。
-                reflectedLight.directDiffuse *=
-                  (1.0 + depthLift * 0.32 * depthWeight) * depthShadowFactor;
-                reflectedLight.directSpecular *=
-                  (1.0 + depthLift * 0.55 * depthWeight) * depthShadowFactor;
-                reflectedLight.indirectDiffuse *=
-                  (1.0 + depthLift * 0.22 * depthWeight) *
-                  mix(1.0, depthShadowFactor, 0.35);
-                reflectedLight.indirectSpecular *=
-                  1.0 + depthLift * 0.24 * depthWeight;
               `,
             );
         };
@@ -718,14 +620,7 @@ export function DepthParallaxCard({
       backReliefTexture?.dispose();
       renderer.dispose();
     };
-  }, [
-    clarityMode,
-    depthLightMode,
-    frontSrc,
-    occlusionSrc,
-    pointerRef,
-    presentationMode,
-  ]);
+  }, [frontSrc, occlusionSrc, pointerRef, presentationMode]);
 
   const updatePointer = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const pointer = normalizedPointer(event);
@@ -757,9 +652,7 @@ export function DepthParallaxCard({
     <button
       type="button"
       className={`${styles.cardStage}${flipping ? ` ${styles.flipping}` : ""}`}
-      aria-label={`拖动查看${alt}的${
-        clarityMode ? "视差优先" : depthLightMode ? "深度感光" : "当前完整"
-      }深度卡片，轻触翻面`}
+      aria-label={`拖动查看${alt}的${MODE_LABELS[presentationMode]}深度卡片，轻触翻面`}
       aria-pressed={flipTurns % 2 === 0}
       onClick={(event) => {
         if (suppressClickRef.current) {

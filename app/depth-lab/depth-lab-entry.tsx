@@ -46,27 +46,25 @@ const variants = [
     id: "current",
     index: "A",
     title: "当前完整卡片",
-    note: "整卡 ±18° / ±12° · 当前物理卡面光照",
+    note: "无自发光 · 粗糙 0.70 · 清漆 0.12",
   },
   {
     id: "clarity",
     index: "B",
     title: "视差优先调校",
-    note: "整卡 ±8° / ±5° · 卡面降低物理光照影响",
+    note: "自发光 0.24 · 粗糙 0.82 · 清漆 0.06",
   },
   {
-    id: "depth-light",
-    index: "C",
-    title: "深度感光",
-    note: "整卡 ±18° / ±12° · 光照按深度分层：浮雕 + 投影 + 明暗",
+    id: "clarity-matte",
+    index: "B″",
+    title: "视差优先 · 去漆面",
+    note: "自发光 0.24 · 粗糙 0.88 · 清漆 0.03",
   },
 ] as const;
 
 export function DepthLabEntry() {
   const [selectedId, setSelectedId] = useState<PilotCardId>("senses");
   const [intensity, setIntensity] = useState(68);
-  const [depthLight, setDepthLight] = useState(72);
-  const [depthRelief, setDepthRelief] = useState(46);
   const pointerRef = useRef<SharedPointer>({ x: 0, y: 0, active: false });
   const selectedCard =
     pilotCards.find((card) => card.id === selectedId) ?? pilotCards[0];
@@ -86,8 +84,8 @@ export function DepthLabEntry() {
             <p className={styles.eyebrow}>方案 1 · 完整效果对比</p>
             <h1>整卡质感与内部视差，哪一个应该更突出</h1>
             <p>
-              三张卡共享同一拖动输入；A 保留当前效果，B 降低整卡旋转和卡面光照影响，
-              C 保留物理打光但让它按深度分层响应。
+              三张卡共享同一拖动输入、同一套整卡旋转（±18° / ±12°）和同一份视差；
+              差别只在卡面材质。B″ 与 B 的亮度完全一致，只砍掉清漆层的反光。
             </p>
           </div>
 
@@ -118,32 +116,6 @@ export function DepthLabEntry() {
                 onChange={(event) => setIntensity(Number(event.target.value))}
               />
             </label>
-
-            <label className={styles.intensityControl}>
-              <span>
-                C · 深度感光 <output>{depthLight}</output>
-              </span>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={depthLight}
-                onChange={(event) => setDepthLight(Number(event.target.value))}
-              />
-            </label>
-
-            <label className={styles.intensityControl}>
-              <span>
-                C · 浮雕强度 <output>{depthRelief}</output>
-              </span>
-              <input
-                type="range"
-                min="0"
-                max="100"
-                value={depthRelief}
-                onChange={(event) => setDepthRelief(Number(event.target.value))}
-              />
-            </label>
           </div>
         </div>
       </header>
@@ -168,8 +140,6 @@ export function DepthLabEntry() {
               occlusionSrc={selectedCard.v2OcclusionSrc}
               alt={selectedCard.alt}
               intensity={intensity / 100}
-              depthLight={depthLight / 100}
-              depthRelief={(depthRelief / 100) * 4}
               presentationMode={variant.id}
               pointerRef={pointerRef}
             />

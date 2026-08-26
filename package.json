@@ -13,7 +13,9 @@
     "preview:static": "npm run build:static && node scripts/serve-static.mjs",
     "deploy:surge": "npm run build:static && surge dist/client ${SURGE_DOMAIN:-presence-cards.surge.sh}",
     "test": "npm run build && node --test tests/rendered-html.test.mjs",
-    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next"
+    "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
+    "build:assets": "node scripts/build-card-assets.mjs",
+    "build:depth-masters": "node scripts/build-depth-masters.mjs"
   },
   "dependencies": {
     "gsap": "3.15.0",
@@ -39,6 +41,7 @@
     "eslint-plugin-react-hooks": "7.1.1",
     "globals": "16.4.0",
     "react-server-dom-webpack": "19.2.6",
+    "sharp": "0.34.5",
     "tailwindcss": "4.2.1",
     "typescript": "5.9.3",
     "typescript-eslint": "8.59.3",

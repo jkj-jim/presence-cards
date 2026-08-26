@@ -38,3 +38,6 @@ yarn-error.log*
 /.wrangler/
 /outputs/
 /work/
+
+# 深度推理中间产物，母版才提交
+/.cache/
