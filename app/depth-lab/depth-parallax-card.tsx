@@ -125,15 +125,17 @@ const depthSearchShader = /* glsl */ `
       vec2(0.002),
       vec2(0.998)
     );
+    // 读的是线上 RGB 产物：R 原始深度、G 37px 前景扩张、B 边缘风险。
+    // 不是四通道母版——母版的对应通道是 R / B / A，照搬会取错。
     vec4 depthData = texture2D(uOcclusion, candidateUv);
-    float foregroundTransition = smoothstep(0.018, 0.16, depthData.b - depthData.r);
-    float solveDepth = mix(depthData.r, depthData.b, foregroundTransition * 0.72);
+    float foregroundTransition = smoothstep(0.018, 0.16, depthData.g - depthData.r);
+    float solveDepth = mix(depthData.r, depthData.g, foregroundTransition * 0.72);
     float shapedDepth = smoothstep(0.07, 0.93, solveDepth);
     vec2 projectedUv = candidateUv +
       uPointer * (shapedDepth - 0.48) * 0.029 * uIntensity *
       protectedArtworkMask(candidateUv);
     float projectionError = length((projectedUv - baseUv) / uDepthTexel);
-    float edgeRisk = smoothstep(0.035, 0.2, depthData.a);
+    float edgeRisk = smoothstep(0.035, 0.2, depthData.b);
     float foregroundBias = shapedDepth * (0.42 + edgeRisk * 0.38);
     return vec4(candidateUv, projectionError, projectionError - foregroundBias);
   }

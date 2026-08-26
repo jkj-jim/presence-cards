@@ -165,8 +165,18 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(threeCard, /const POINTER_RELEASE_RATIO = 0\.52/);
   assert.match(threeCard, /const LIGHTING =/);
   assert.match(threeCard, /exposure: 1\.18/);
-  assert.match(threeCard, /faceEmission: 0\.1/);
   assert.match(threeCard, /spotIntensity: 46/);
+  // 卡面材质定案为 B″：自发光管整卡亮度，clearcoat 管反光总量，两者分开调。
+  assert.match(threeCard, /const FACE_MATERIAL =/);
+  assert.match(threeCard, /emissiveIntensity: 0\.24/);
+  assert.match(threeCard, /roughness: 0\.88/);
+  assert.match(threeCard, /clearcoat: 0\.03/);
+  // 深度视差：着色器读的是线上 RGB 产物（R 深度 / G 37px 扩张 / B 边缘风险），
+  // 不是四通道母版；uPointer 的 y 向上为正，与屏幕坐标相反。
+  assert.match(threeCard, /resolveDepthSurface\(vMapUv\)/);
+  assert.match(threeCard, /depthData\.g - depthData\.r/);
+  assert.match(threeCard, /-MathUtils\.radToDeg\(tiltX\) \/ 12/);
+  assert.match(threeCard, /dataTexture: true/);
   assert.match(threeCard, /spotAngle: 0\.28/);
   assert.match(threeCard, /toneMapping = NeutralToneMapping/);
   assert.match(threeCard, /toneMappingExposure = LIGHTING\.exposure/);
@@ -187,7 +197,11 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(threeCard, /new IntersectionObserver/);
   assert.match(threeCard, /webglcontextlost/);
   assert.match(threeCard, /three-static-fallback/);
-  assert.doesNotMatch(threeCard, /onBeforeCompile|vCardDepth|goldCore/);
+  // onBeforeCompile 现在是深度视差所必需的，不再禁止；但注入点必须仅限于
+  // map / emissivemap 两处采样，不要再长回当初被废弃的那套自定义着色器。
+  assert.match(threeCard, /frontMaterial\.onBeforeCompile/);
+  assert.match(threeCard, /customProgramCacheKey/);
+  assert.doesNotMatch(threeCard, /vCardDepth|goldCore/);
   assert.doesNotMatch(threeCard, /LineLoop|PointLight/);
   assert.match(threeCard, /flipTurns \* Math\.PI/);
   assert.doesNotMatch(threeCard, /@react-three\/fiber|<Canvas|useFrame|useLoader/);

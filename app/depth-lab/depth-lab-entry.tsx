@@ -15,12 +15,15 @@ const PILOT_ORDER = [
 
 type PilotCardId = (typeof PILOT_ORDER)[number];
 
+// 直接复用线上产物，不再单独带一份 RGBA PNG 母版：那 6 张合计 3.7MB，实验页
+// 一留就等于每次部署都把它们推到 surge。产物是 RGB 三通道，通道映射见
+// docs/卡片深度母版生成流程.md 的「与第⑤步的衔接」。
 const V2_OCCLUSION_ASSETS: Record<(typeof PILOT_ORDER)[number], string> = {
-  freedom: "/depth-lab/freedom-depth-v2-occlusion.png",
-  "say-yes": "/depth-lab/say-yes-depth-v2-occlusion.png",
-  senses: "/depth-lab/senses-depth-v2-occlusion.png",
-  observe: "/depth-lab/observe-depth-v2-occlusion.png",
-  "accept-act": "/depth-lab/accept-act-depth-v2-occlusion.png",
+  freedom: "/cards/depth/freedom.webp",
+  "say-yes": "/cards/depth/say-yes.webp",
+  senses: "/cards/depth/senses.webp",
+  observe: "/cards/depth/observe.webp",
+  "accept-act": "/cards/depth/accept-act.webp",
 };
 
 const PICKER_LABELS: Record<PilotCardId, string> = {

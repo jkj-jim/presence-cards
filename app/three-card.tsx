@@ -41,6 +41,10 @@ const POINTER_RELEASE_MAX = 180;
 const POINTER_RELEASE_RATIO = 0.52;
 const CAMERA_DISTANCE = 4.55;
 const CANVAS_HEIGHT_SCALE = 1.18;
+// 待机微动的幅度。基础波形叠加后约为 ±1.18°（俯仰）/ ±1.78°（偏航），
+// 相对跟手范围（±12° / ±18°）只有一成，实际观感偏弱，所以整体放大。
+const IDLE_TILT_SCALE = 2.2;
+const IDLE_LIFT_SCALE = 1.6;
 const DEBUG_ROTATION_PER_PIXEL = 0.012;
 const DEBUG_SCALE_MIN = 0.55;
 const DEBUG_SCALE_MAX = 2.4;
@@ -260,6 +264,10 @@ export function ThreeCard({
   } | null>(null);
   // 深度图到位前保持 0；到位后在渲染循环里阻尼淡入，避免视差突然出现。
   const depthTargetRef = useRef(0);
+  // 已加载的深度纹理另存一份：主渲染 effect 的依赖（reducedMotion 等）与深度
+  // effect 的依赖（depthSrc）不同，前者重跑会重建 uniforms。没有这份引用的话，
+  // uOcclusion 会留在被丢弃的旧对象上，视差静默失效。
+  const depthTextureRef = useRef<Texture | null>(null);
   const rendererRef = useRef<WebGLRenderer | null>(null);
   const requestedFrontSrcRef = useRef(frontSrc);
   const onReadyRef = useRef(onReady);
@@ -517,7 +525,8 @@ export function ThreeCard({
     );
     depthPlaceholder.needsUpdate = true;
     const depthUniforms = {
-      uOcclusion: { value: depthPlaceholder as Texture },
+      // 深度图可能已经加载好了（本 effect 因其他依赖变化而重跑），此时直接接回来。
+      uOcclusion: { value: depthTextureRef.current ?? (depthPlaceholder as Texture) },
       uPointer: { value: new Vector2() },
       uDepthTexel: { value: new Vector2(1 / CARD_DIMENSIONS.width, 1 / CARD_DIMENSIONS.height) },
       uIntensity: { value: 0 },
@@ -686,15 +695,19 @@ export function ThreeCard({
           ? 0
           : MathUtils.clamp(1 - interactionWeight, 0, 1);
       const seconds = time / 1000;
+      // 两个不同频率的正弦叠加，避免出现可察觉的循环节奏。角度单位为度。
       const idleTiltX =
-        Math.sin(seconds * 0.38) * 0.88 +
-        Math.sin(seconds * 0.17 + 0.8) * 0.3;
+        (Math.sin(seconds * 0.38) * 0.88 +
+          Math.sin(seconds * 0.17 + 0.8) * 0.3) *
+        IDLE_TILT_SCALE;
       const idleTiltY =
-        Math.sin(seconds * 0.31 + 1.2) * 1.36 +
-        Math.sin(seconds * 0.19) * 0.42;
+        (Math.sin(seconds * 0.31 + 1.2) * 1.36 +
+          Math.sin(seconds * 0.19) * 0.42) *
+        IDLE_TILT_SCALE;
       const idleLift =
         (Math.sin(seconds * 0.52) * 0.013 +
           Math.sin(seconds * 0.23 + 0.6) * 0.006) *
+        IDLE_LIFT_SCALE *
         idleWeight;
       const targetX = debugging
         ? debugRotationRef.current.x
@@ -849,19 +862,21 @@ export function ThreeCard({
 
   useEffect(() => {
     const renderer = rendererRef.current;
-    const uniforms = depthUniformsRef.current;
-    if (!renderer || !uniforms || !depthSrc) return;
+    if (!renderer || !depthSrc) return;
 
     // 换卡时立刻停掉视差：上一张的深度图配新画面会解出错误的遮挡关系。
     depthTargetRef.current = 0;
-    uniforms.uIntensity.value = 0;
+    depthTextureRef.current = null;
+    if (depthUniformsRef.current) depthUniformsRef.current.uIntensity.value = 0;
 
     let active = true;
-    let acquired = true;
     void acquireCardTexture(depthSrc, renderer, { dataTexture: true })
       .then((texture) => {
         if (!active) return;
-        uniforms.uOcclusion.value = texture;
+        depthTextureRef.current = texture;
+        if (depthUniformsRef.current) {
+          depthUniformsRef.current.uOcclusion.value = texture;
+        }
         depthTargetRef.current = 1;
         resumeRenderRef.current();
       })
@@ -871,10 +886,8 @@ export function ThreeCard({
     return () => {
       active = false;
       depthTargetRef.current = 0;
-      if (acquired) {
-        releaseCardTexture(depthSrc);
-        acquired = false;
-      }
+      depthTextureRef.current = null;
+      releaseCardTexture(depthSrc);
     };
   }, [depthSrc]);
 
