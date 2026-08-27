@@ -177,8 +177,7 @@ a {
 .nav-link:focus-visible,
 .draw-button:focus-visible,
 .gallery-tile:focus-visible,
-.viewer-toolbar button:focus-visible,
-.viewer-pagination button:focus-visible {
+.viewer-toolbar button:focus-visible {
   outline: 2px solid rgba(239, 210, 138, 0.9);
   outline-offset: 4px;
 }
@@ -1086,24 +1085,16 @@ a {
   justify-items: center;
 }
 
-.viewer-toolbar,
-.viewer-pagination {
+.viewer-toolbar {
   display: flex;
   width: min(100%, 26rem);
   align-items: center;
-  justify-content: space-between;
-}
-
-.viewer-toolbar {
+  justify-content: flex-end;
   margin-bottom: 0.75rem;
-  color: rgba(228, 193, 121, 0.58);
   font-family: var(--font-geist-mono), monospace;
-  font-size: 0.61rem;
-  letter-spacing: 0.2em;
 }
 
-.viewer-toolbar button,
-.viewer-pagination button {
+.viewer-toolbar button {
   min-height: 2.35rem;
   padding: 0 0.85rem;
   border: 1px solid rgba(229, 199, 134, 0.2);
@@ -1203,10 +1194,6 @@ a {
 .viewer-load-status.is-retry:focus-visible {
   outline: 2px solid rgba(239, 210, 138, 0.9);
   outline-offset: 3px;
-}
-
-.viewer-pagination {
-  margin-top: 0.8rem;
 }
 
 .sr-only {
@@ -1488,8 +1475,7 @@ a {
     width: min(72vw, 18rem);
   }
 
-  .viewer-toolbar,
-  .viewer-pagination {
+  .viewer-toolbar {
     width: min(86vw, 24rem);
   }
 }

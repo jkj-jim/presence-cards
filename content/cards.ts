@@ -173,6 +173,13 @@ export const cards = [
     depthSrc: "/cards/depth/inner-stillness.webp",
     alt: "让内在的宁静，流入你正在做的事",
   },
+  {
+    id: "inner-change",
+    src: "/cards/front/full/inner-change.webp",
+    thumbnailSrc: "/cards/front/thumb/inner-change.webp",
+    depthSrc: "/cards/depth/inner-change.webp",
+    alt: "真正的改变，先发生在内在",
+  },
 ] as const;
 
 export type PresenceCard = (typeof cards)[number];

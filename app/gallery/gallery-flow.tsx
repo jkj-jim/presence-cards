@@ -632,7 +632,6 @@ export function GalleryFlow({
           />
           <div className="viewer-panel" ref={viewerPanelRef}>
             <div className="viewer-toolbar">
-              <span>{String(selectedIndex + 1).padStart(2, "0")}</span>
               <button type="button" onClick={closeViewer} ref={viewerCloseRef}>
                 关闭
               </button>
@@ -684,20 +683,6 @@ export function GalleryFlow({
                   </span>
                 )
               ) : null}
-            </div>
-            <div className="viewer-pagination">
-              <button
-                type="button"
-                onClick={() => selectCard(selectedIndex - 1)}
-              >
-                上一张
-              </button>
-              <button
-                type="button"
-                onClick={() => selectCard(selectedIndex + 1)}
-              >
-                下一张
-              </button>
             </div>
           </div>
         </section>
