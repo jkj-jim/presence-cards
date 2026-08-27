@@ -139,13 +139,6 @@ a {
 }
 
 .brand-mark small,
-.gallery-title small {
-  color: rgba(225, 191, 120, 0.5);
-  font-family: var(--font-geist-mono), monospace;
-  font-size: 0.49rem;
-  letter-spacing: 0.24em;
-}
-
 .nav-link {
   display: flex;
   min-height: 2.6rem;

@@ -535,7 +535,6 @@ export function GalleryFlow({
         </a>
         <div className="gallery-title">
           <span>流动画廊</span>
-          <small>{String(cards.length).padStart(2, "0")} 张当下卡</small>
         </div>
         <a className="nav-link" href="/" onClick={navigateToHome}>
           返回抽卡
