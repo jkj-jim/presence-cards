@@ -19,6 +19,7 @@
 | 视觉与交互细则 | `app/globals.css`；卡背源文件见 `assets/source/cards/back/aperture-v1.png`，线上资源见 `public/cards/`；外部参考在用户确认前只是探索材料，不是设计规范 |
 | 实现与命令 | `app/page.tsx`、`app/draw-home.tsx`、`app/site-navigation.ts`、`app/three-card.tsx`、`app/layout.tsx`、`package.json`；本地运行 `npm run dev`，构建验证 `npm run build` |
 | 静态发布 | `next.config.ts` 的 `STATIC_EXPORT` 分支、`README.md` 的“静态发布”一节；`npm run build:static` 产出 `dist/client/`，`npm run preview:static` 本地按静态主机规则预览 |
+| 线上部署 | 主入口 `presence-cards.newyeah.top`（Cloudflare Pages，域名在用户 CF 账号，`npm run deploy:cf`）；备用 `presence-cards.surge.sh`（`npm run deploy:surge`）、`presence-cards.pages.dev`。CF 部署用 wrangler（token 在 `~/Library/Preferences/.wrangler/config/default.toml`，无 DNS 写权限，改解析需用户在面板操作） |
 
 ### 已确认的体验约束
 

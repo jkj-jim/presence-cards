@@ -12,6 +12,7 @@
     "start": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext start",
     "preview:static": "npm run build:static && node scripts/serve-static.mjs",
     "deploy:surge": "npm run build:static && surge dist/client ${SURGE_DOMAIN:-presence-cards.surge.sh}",
+    "deploy:cf": "npm run build:static && npx wrangler pages deploy dist/client --project-name presence-cards --branch main --commit-dirty=true",
     "test": "npm run build && node --test tests/rendered-html.test.mjs",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "build:assets": "node scripts/build-card-assets.mjs",
