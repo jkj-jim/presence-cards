@@ -61,6 +61,57 @@ a {
     linear-gradient(137deg, #171b1b 0%, #303a3a 48%, #151b1d 100%);
 }
 
+.motion-entry-gate {
+  position: fixed;
+  z-index: 80;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 1.5rem;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(83, 117, 112, 0.16), transparent 22rem),
+    rgba(6, 11, 12, 0.96);
+  backdrop-filter: blur(14px);
+}
+
+.motion-entry-button,
+.motion-entry-loading {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0;
+}
+
+.motion-entry-button {
+  padding: 1rem;
+  border: 0;
+  color: rgba(249, 242, 226, 0.92);
+  background: transparent;
+  cursor: pointer;
+  text-align: center;
+}
+
+.motion-entry-button:focus-visible {
+  outline: 1px solid rgba(239, 210, 138, 0.8);
+  outline-offset: 0.6rem;
+}
+
+.motion-entry-button strong {
+  margin-top: 1rem;
+  font-family: "Songti SC", STSong, serif;
+  font-size: 1.25rem;
+  font-weight: 400;
+  letter-spacing: 0.22em;
+}
+
+.motion-entry-card {
+  position: relative;
+  display: block;
+  width: clamp(16rem, 27vw, 20rem);
+  aspect-ratio: 941 / 1672;
+  border-radius: var(--card-radius);
+}
+
 .atmosphere {
   position: absolute;
   z-index: -3;
@@ -977,6 +1028,25 @@ a {
   opacity: 0.58;
 }
 
+@media (hover: none), (pointer: coarse) {
+  .gallery-page.has-device-tilt .gallery-tile {
+    transform: perspective(900px) rotateX(var(--gallery-motion-tilt-x, 0deg))
+      rotateY(var(--gallery-motion-tilt-y, 0deg)) scale(1.012);
+    will-change: transform;
+  }
+
+  .gallery-page.has-device-tilt .gallery-tile-light {
+    background: radial-gradient(
+      circle at var(--gallery-motion-light-x, 50%)
+        var(--gallery-motion-light-y, 50%),
+      rgba(255, 242, 208, 0.2) 0%,
+      rgba(192, 220, 214, 0.06) 22%,
+      transparent 50%
+    );
+    opacity: 0.42;
+  }
+}
+
 .gallery-caption {
   position: absolute;
   z-index: 5;
@@ -1407,6 +1477,10 @@ a {
     width: min(66vw, 18rem);
   }
 
+  .motion-entry-card {
+    width: min(66vw, 18rem);
+  }
+
   .draw-actions {
     align-self: end;
     margin-top: 0;
@@ -1484,6 +1558,10 @@ a {
     width: min(66vw, 15rem);
   }
 
+  .motion-entry-card {
+    width: min(66vw, 15rem);
+  }
+
   .draw-actions {
     padding-top: 0.3rem;
   }
@@ -1499,6 +1577,10 @@ a {
 
 @media (max-width: 430px) and (max-height: 560px) {
   .three-stage {
+    width: min(60vw, 12.5rem);
+  }
+
+  .motion-entry-card {
     width: min(60vw, 12.5rem);
   }
 }

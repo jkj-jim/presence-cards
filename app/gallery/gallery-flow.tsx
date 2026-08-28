@@ -6,6 +6,7 @@ import {
   preloadCardImages,
   preloadCardImagesWithRetry,
 } from "@/app/card-image-cache";
+import { MotionEntryGate, useDeviceTilt } from "@/app/device-tilt";
 import { RitualLoader } from "@/app/ritual-loader";
 import { cards } from "@/content/cards";
 import NextImage from "next/image";
@@ -301,6 +302,7 @@ export function GalleryFlow({
   const columnCount = useColumnCount();
   const columns = useMemo(() => createColumns(columnCount), [columnCount]);
   const reducedMotion = useReducedMotion();
+  const deviceTilt = useDeviceTilt(reducedMotion);
   const [galleryReady, setGalleryReady] = useState(false);
   const [galleryLoadFailed, setGalleryLoadFailed] = useState(false);
   const [galleryRetryKey, setGalleryRetryKey] = useState(0);
@@ -318,6 +320,56 @@ export function GalleryFlow({
   const viewerTriggerRef = useRef<HTMLButtonElement | null>(null);
   const viewerPanelRef = useRef<HTMLDivElement | null>(null);
   const viewerCloseRef = useRef<HTMLButtonElement | null>(null);
+  const galleryPageRef = useRef<HTMLElement | null>(null);
+  const galleryExperienceReady = galleryReady && deviceTilt.resolved;
+
+  useEffect(() => {
+    const page = galleryPageRef.current;
+    if (!page || !deviceTilt.active || reducedMotion || viewerOpen) return;
+
+    let frame = 0;
+    let previousX: number | null = null;
+    let previousY: number | null = null;
+    const update = () => {
+      const input = deviceTilt.inputRef.current;
+      if (
+        input.active &&
+        (previousX === null ||
+          previousY === null ||
+          Math.abs(input.x - previousX) > 0.001 ||
+          Math.abs(input.y - previousY) > 0.001)
+      ) {
+        previousX = input.x;
+        previousY = input.y;
+        page.style.setProperty(
+          "--gallery-motion-tilt-x",
+          `${input.y * -5.5}deg`,
+        );
+        page.style.setProperty(
+          "--gallery-motion-tilt-y",
+          `${input.x * 7}deg`,
+        );
+        page.style.setProperty(
+          "--gallery-motion-light-x",
+          `${50 + input.x * 28}%`,
+        );
+        page.style.setProperty(
+          "--gallery-motion-light-y",
+          `${50 + input.y * 24}%`,
+        );
+      }
+      frame = window.requestAnimationFrame(update);
+    };
+
+    frame = window.requestAnimationFrame(update);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      page.style.removeProperty("--gallery-motion-tilt-x");
+      page.style.removeProperty("--gallery-motion-tilt-y");
+      page.style.removeProperty("--gallery-motion-light-x");
+      page.style.removeProperty("--gallery-motion-light-y");
+    };
+  }, [deviceTilt.active, deviceTilt.inputRef, reducedMotion, viewerOpen]);
 
   useEffect(() => {
     let active = true;
@@ -514,7 +566,14 @@ export function GalleryFlow({
   );
 
   return (
-    <main className="gallery-page">
+    <main
+      ref={galleryPageRef}
+      className={`gallery-page${
+        deviceTilt.active && !reducedMotion && !viewerOpen
+          ? " has-device-tilt"
+          : ""
+      }`}
+    >
       {cards.slice(0, GALLERY_INITIAL_PRELOAD_COUNT).map((card) => (
         <link
           rel="preload"
@@ -524,6 +583,10 @@ export function GalleryFlow({
         />
       ))}
       <Atmosphere dense />
+      <MotionEntryGate
+        ready={galleryReady || galleryLoadFailed}
+        motion={deviceTilt}
+      />
 
       <header
         className="site-nav gallery-nav"
@@ -589,11 +652,11 @@ export function GalleryFlow({
 
       <div
         className={`gallery-load-cover${
-          galleryReady && !routeLeaving ? " is-ready" : ""
+          galleryExperienceReady && !routeLeaving ? " is-ready" : ""
         }${galleryLoadFailed ? " has-error" : ""}`}
         role="status"
         aria-live="polite"
-        aria-hidden={(galleryReady && !routeLeaving) || undefined}
+        aria-hidden={(galleryExperienceReady && !routeLeaving) || undefined}
       >
         {galleryLoadFailed ? (
           <button
@@ -647,6 +710,7 @@ export function GalleryFlow({
                   flipping={flipping}
                   active={viewerOpen}
                   reducedMotion={reducedMotion}
+                  deviceTiltRef={deviceTilt.inputRef}
                   onFlip={flipCard}
                   onReady={() => {
                     setViewerReady(true);

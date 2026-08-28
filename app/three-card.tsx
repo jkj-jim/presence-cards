@@ -3,6 +3,7 @@
 import { CARD_BACK, CARD_DIMENSIONS } from "@/content/cards";
 import { createCardBackReliefTexture } from "@/app/card-back-relief";
 import { preloadCardImage } from "@/app/card-image-cache";
+import type { DeviceTiltInput } from "@/app/device-tilt";
 import {
   acquireCardTexture,
   releaseCardTexture,
@@ -29,7 +30,13 @@ import {
   Vector2,
   WebGLRenderer,
 } from "three";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 const CARD_WIDTH = 1.54;
 const CARD_HEIGHT = 2.74;
@@ -209,6 +216,7 @@ export function ThreeCard({
   flipTurns,
   flipping,
   reducedMotion,
+  deviceTiltRef,
   debugMode = false,
   active = true,
   onFlip,
@@ -225,6 +233,7 @@ export function ThreeCard({
   flipTurns: number;
   flipping: boolean;
   reducedMotion: boolean;
+  deviceTiltRef?: RefObject<DeviceTiltInput>;
   debugMode?: boolean;
   active?: boolean;
   onFlip: () => void;
@@ -657,6 +666,7 @@ export function ThreeCard({
     let tiltY = 0;
     let cardScale = 1;
     let previousDebugMode = debugModeRef.current;
+    let deviceTiltWasActive = false;
     let pageVisible = document.visibilityState !== "hidden";
     let inViewport = true;
 
@@ -681,9 +691,38 @@ export function ThreeCard({
       if (!shouldRender()) return;
       const delta = Math.min(0.05, Math.max(0.001, (time - previousTime) / 1000));
       previousTime = time;
-      const pointer = pointerTargetRef.current;
-      const interactionWeight = pointerInfluenceRef.current;
       const debugging = debugModeRef.current;
+      const pointerInteractionWeight = pointerInfluenceRef.current;
+      const deviceTilt = deviceTiltRef?.current;
+      const deviceTiltActive = Boolean(
+        deviceTilt?.active &&
+          !reducedMotion &&
+          !flippingRef.current &&
+          !debugging &&
+          pointerInteractionWeight === 0,
+      );
+      const pointer = deviceTiltActive
+        ? deviceTilt ?? pointerTargetRef.current
+        : pointerTargetRef.current;
+      const interactionWeight = Math.max(
+        pointerInteractionWeight,
+        deviceTiltActive ? 1 : 0,
+      );
+
+      if (deviceTiltActive) {
+        buttonRef.current?.style.setProperty(
+          "--three-shadow-x",
+          `${pointer.x * -13}px`,
+        );
+        buttonRef.current?.style.setProperty(
+          "--three-shadow-y",
+          `${13 + pointer.y * 7}px`,
+        );
+      } else if (deviceTiltWasActive && pointerInteractionWeight === 0) {
+        buttonRef.current?.style.setProperty("--three-shadow-x", "0px");
+        buttonRef.current?.style.setProperty("--three-shadow-y", "13px");
+      }
+      deviceTiltWasActive = deviceTiltActive;
       if (previousDebugMode && !debugging) {
         // 将累计的多圈旋转归一到最近等价角度，再平滑回到正常跟手范围。
         tiltX = MathUtils.euclideanModulo(tiltX + Math.PI, Math.PI * 2) - Math.PI;
@@ -816,7 +855,7 @@ export function ThreeCard({
       frontMaterialRef.current = null;
       depthUniformsRef.current = null;
     };
-  }, [notifyWhenReady, reducedMotion]);
+  }, [deviceTiltRef, notifyWhenReady, reducedMotion]);
 
   useEffect(() => {
     const renderer = rendererRef.current;

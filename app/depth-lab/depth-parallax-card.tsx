@@ -90,7 +90,12 @@ const MODE_LABELS = {
 } as const;
 
 export type PresentationMode = keyof typeof FACE_MATERIALS;
-export type SharedPointer = { x: number; y: number; active: boolean };
+export type SharedPointer = {
+  x: number;
+  y: number;
+  active: boolean;
+  source: "idle" | "pointer" | "motion";
+};
 type PointerGesture = {
   active: boolean;
   pointerId: number;
@@ -256,6 +261,7 @@ export function DepthParallaxCard({
   intensity,
   presentationMode,
   pointerRef,
+  onSettled,
 }: {
   frontSrc: string;
   occlusionSrc: string;
@@ -263,6 +269,7 @@ export function DepthParallaxCard({
   intensity: number;
   presentationMode: PresentationMode;
   pointerRef: RefObject<SharedPointer>;
+  onSettled?: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gestureRef = useRef<PointerGesture>({
@@ -273,6 +280,7 @@ export function DepthParallaxCard({
   });
   const suppressClickRef = useRef(false);
   const intensityRef = useRef(intensity);
+  const onSettledRef = useRef(onSettled);
   const motionRef = useRef({ flip: 0, lift: 0 });
   const initializedFlipRef = useRef(false);
   const [flipTurns, setFlipTurns] = useState(0);
@@ -283,6 +291,10 @@ export function DepthParallaxCard({
   useEffect(() => {
     intensityRef.current = intensity;
   }, [intensity]);
+
+  useEffect(() => {
+    onSettledRef.current = onSettled;
+  }, [onSettled]);
 
   useEffect(() => {
     const targetFlip = flipTurns * Math.PI;
@@ -337,7 +349,10 @@ export function DepthParallaxCard({
         powerPreference: "high-performance",
       });
     } catch {
-      const failureFrame = requestAnimationFrame(() => setFailed(true));
+      const failureFrame = requestAnimationFrame(() => {
+        setFailed(true);
+        onSettledRef.current?.();
+      });
       return () => cancelAnimationFrame(failureFrame);
     }
 
@@ -433,6 +448,14 @@ export function DepthParallaxCard({
 
       currentX = MathUtils.damp(currentX, targetX, 8, delta);
       currentY = MathUtils.damp(currentY, targetY, 8, delta);
+      container.parentElement?.style.setProperty(
+        "--depth-shadow-x",
+        `${currentX * -13}px`,
+      );
+      container.parentElement?.style.setProperty(
+        "--depth-shadow-y",
+        `${13 - currentY * 7}px`,
+      );
       parallaxPointer.set(currentX, currentY);
       parallaxIntensity.value = intensityRef.current;
       card.rotation.x = MathUtils.degToRad(currentY * TILT_DEGREES.pitch);
@@ -595,12 +618,18 @@ export function DepthParallaxCard({
         resize();
         renderer.render(scene, camera);
         requestAnimationFrame(() => {
-          if (mounted) setReady(true);
+          if (mounted) {
+            setReady(true);
+            onSettledRef.current?.();
+          }
         });
         scheduleFrame();
       })
       .catch(() => {
-        if (mounted) setFailed(true);
+        if (mounted) {
+          setFailed(true);
+          onSettledRef.current?.();
+        }
       });
 
     return () => {
@@ -625,7 +654,10 @@ export function DepthParallaxCard({
   }, [frontSrc, occlusionSrc, pointerRef, presentationMode]);
 
   const updatePointer = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const pointer = normalizedPointer(event);
+    const pointer: SharedPointer = {
+      ...normalizedPointer(event),
+      source: "pointer",
+    };
     pointerRef.current = pointer;
     event.currentTarget.style.setProperty(
       "--depth-shadow-x",
@@ -643,7 +675,11 @@ export function DepthParallaxCard({
     }
     gestureRef.current.active = false;
     if (event.pointerType !== "mouse") {
-      pointerRef.current.active = false;
+      pointerRef.current = {
+        ...pointerRef.current,
+        active: false,
+        source: "idle",
+      };
       event.currentTarget.style.setProperty("--depth-shadow-x", "0px");
       event.currentTarget.style.setProperty("--depth-shadow-y", "13px");
       event.currentTarget.blur();
@@ -698,7 +734,11 @@ export function DepthParallaxCard({
       }}
       onPointerLeave={(event) => {
         if (event.pointerType === "mouse" && !gestureRef.current.active) {
-          pointerRef.current.active = false;
+          pointerRef.current = {
+            ...pointerRef.current,
+            active: false,
+            source: "idle",
+          };
         }
       }}
       onPointerUp={releasePointer}

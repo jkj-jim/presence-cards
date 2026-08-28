@@ -5,6 +5,7 @@ import {
   preloadCardImage,
   preloadCardImages,
 } from "@/app/card-image-cache";
+import { MotionEntryGate, useDeviceTilt } from "@/app/device-tilt";
 import { RitualLoader } from "@/app/ritual-loader";
 import { CARD_BACK, cards } from "@/content/cards";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -146,6 +147,7 @@ export function DrawHome({
   const [routeLeaving, setRouteLeaving] = useState(false);
   const [debugMode, setDebugMode] = useState(false);
   const reducedMotion = useReducedMotion();
+  const deviceTilt = useDeviceTilt(reducedMotion);
   const sequenceRef = useRef(0);
   const readyWaitRef = useRef<{ src: string; resolve: () => void } | null>(null);
   const galleryPreloadStartedRef = useRef(false);
@@ -159,6 +161,7 @@ export function DrawHome({
     phase === "drawing" ||
     phase === "returning" ||
     phase === "revealing";
+  const interactionReady = cardReady && deviceTilt.resolved;
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -309,7 +312,7 @@ export function DrawHome({
       !card ||
       moving ||
       cardFlipping ||
-      !cardReady ||
+      !interactionReady ||
       routeLeaving
     ) {
       return;
@@ -335,7 +338,7 @@ export function DrawHome({
       !card ||
       moving ||
       cardFlipping ||
-      !cardReady ||
+      !interactionReady ||
       routeLeaving
     ) {
       return;
@@ -452,6 +455,10 @@ export function DrawHome({
     <main className="draw-page">
       <link rel="preload" as="image" href={CARD_BACK.src} />
       <Atmosphere />
+      <MotionEntryGate
+        ready={cardReady || loadFailed}
+        motion={deviceTilt}
+      />
 
       <header className="site-nav">
         <a
@@ -495,6 +502,7 @@ export function DrawHome({
                   flipTurns={flipTurns}
                   flipping={moving || cardFlipping || !cardReady}
                   reducedMotion={reducedMotion}
+                  deviceTiltRef={deviceTilt.inputRef}
                   debugMode={debugMode}
                   onFlip={flipCard}
                   interactionLabel={
@@ -512,10 +520,10 @@ export function DrawHome({
               </Suspense>
             ) : null}
             <div
-              className={`card-load-cover${cardReady ? " is-ready" : ""}`}
+              className={`card-load-cover${interactionReady ? " is-ready" : ""}`}
               role="status"
               aria-live="polite"
-              aria-hidden={cardReady || undefined}
+              aria-hidden={interactionReady || undefined}
             >
               <div
                 className="three-card-loading is-card-back"
@@ -554,7 +562,7 @@ export function DrawHome({
         <div
           className={`draw-actions is-${phase}${
             debugMode ? " is-debugging" : ""
-          }${cardReady ? "" : " is-loading"}`}
+          }${interactionReady ? "" : " is-loading"}`}
         >
           <button
             type="button"
@@ -569,18 +577,18 @@ export function DrawHome({
             aria-disabled={
               debugMode
                 ? false
-                : moving || cardFlipping || !cardReady || routeLeaving
+                : moving || cardFlipping || !interactionReady || routeLeaving
             }
             onClick={handleDrawButtonClick}
             onPointerDown={(event) => {
               drawButtonPointerTypeRef.current = event.pointerType;
             }}
-            disabled={!cardReady || routeLeaving}
+            disabled={!interactionReady || routeLeaving}
           >
             <span>
               {debugMode
                 ? "调试模式"
-                : !cardReady
+                : !interactionReady
                 ? "准备中"
                 : phase === "ready"
                   ? "抽一张"
@@ -591,7 +599,7 @@ export function DrawHome({
           <p aria-live="polite">
             {debugMode
               ? "3D 调试 · 滚轮缩放 · 按住拖动自由旋转 · 三击按钮退出"
-              : !cardReady
+              : !interactionReady
               ? loadFailed
                 ? "卡片素材加载失败，可以重试"
                 : "正在预载这张当下卡"

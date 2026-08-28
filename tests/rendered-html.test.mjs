@@ -64,6 +64,7 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
     siteNavigation,
     gallery,
     threeCard,
+    deviceTilt,
     cardBackRelief,
     imageCache,
     textureCache,
@@ -78,6 +79,7 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
     readFile(new URL("../app/site-navigation.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/gallery/gallery-flow.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/three-card.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/device-tilt.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/card-back-relief.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/card-image-cache.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/card-texture-cache.ts", import.meta.url), "utf8"),
@@ -91,6 +93,9 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(drawHome, /await import\("\.\/three-card"\)/);
   assert.match(drawHome, /import \{ CARD_BACK, cards \} from "@\/content\/cards"/);
   assert.match(drawHome, /<ThreeCard/);
+  assert.match(drawHome, /useDeviceTilt/);
+  assert.match(drawHome, /<MotionEntryGate/);
+  assert.match(drawHome, /deviceTiltRef={deviceTilt\.inputRef}/);
   assert.match(drawHome, /const flipDuration = reducedMotion \|\| staticFallback \? 180 : 1500/);
   assert.match(drawHome, /preloadCardImages/);
   assert.match(drawHome, /randomCardIndex\(\)/);
@@ -139,6 +144,10 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(gallery, /new URLSearchParams\(window\.location\.search\)/);
   assert.match(gallery, /window\.history\.replaceState/);
   assert.match(gallery, /event\.key === "Tab"/);
+  assert.match(gallery, /useDeviceTilt/);
+  assert.match(gallery, /<MotionEntryGate/);
+  assert.match(gallery, /has-device-tilt/);
+  assert.match(gallery, /deviceTiltRef={deviceTilt\.inputRef}/);
 
   assert.match(css, /--card-depth:\s*1px/);
   assert.match(css, /--card-radius:\s*16px/);
@@ -149,6 +158,8 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(css, /width:\s*min\(66vw, 18rem\)/);
   assert.match(css, /\.draw-actions p\s*\{\s*display:\s*block/);
   assert.match(css, /\.viewer-card-stage::before/);
+  assert.match(css, /\.motion-entry-gate/);
+  assert.match(css, /\.gallery-page\.has-device-tilt \.gallery-tile/);
   assert.match(css, /\.gallery-streams\s*\{/);
   assert.match(css, /\.three-card-button\.is-debugging/);
   assert.doesNotMatch(css, /\.card-face|\.card-edge|\.surface-response/);
@@ -187,6 +198,8 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.match(threeCard, /onPointerDown=/);
   assert.match(threeCard, /onPointerCancel=/);
   assert.match(threeCard, /moved > 7/);
+  assert.match(threeCard, /deviceTiltRef/);
+  assert.match(threeCard, /deviceTiltActive/);
   assert.match(threeCard, /const DEBUG_ROTATION_PER_PIXEL = 0\.012/);
   assert.match(threeCard, /debugScaleTargetRef/);
   assert.match(threeCard, /onWheel=/);
@@ -205,6 +218,12 @@ test("keeps the lean Three.js material, shared cache, and motion constraints exp
   assert.doesNotMatch(threeCard, /LineLoop|PointLight/);
   assert.match(threeCard, /flipTurns \* Math\.PI/);
   assert.doesNotMatch(threeCard, /@react-three\/fiber|<Canvas|useFrame|useLoader/);
+
+  assert.match(deviceTilt, /const requestPermission = orientationEvent\.requestPermission/);
+  assert.match(deviceTilt, /status === "needs-gesture"/);
+  assert.match(deviceTilt, /permission === "granted" \? "granted" : "denied"/);
+  assert.match(deviceTilt, /status === "direct"/);
+  assert.doesNotMatch(deviceTilt, /needs-retry|轻触重试/);
 
   assert.match(cardBackRelief, /new CanvasTexture/);
   assert.match(cardBackRelief, /const seam =/);
